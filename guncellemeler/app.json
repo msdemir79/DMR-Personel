@@ -1,0 +1,11 @@
+{
+  "surum": "2.2.0",
+  "yayin_tarihi": "2026-12-28",
+  "asgari_surum": "2.2.0",
+  "dosya": "https://github.com/msdemir79/DMR-Personel/releases/download/v2.2.0/DMR-Personel-Setup-2.2.0.exe",
+  "boyut": 28910629,
+  "sha256": "597708e656dd8bdb87f70982d9e9114bffb2dd3fe34d7ef3abcf1b0e002d6dbc",
+  "notlar": "## DMR-Personel v2.2.0\n\n### Yeni: Güncelleme merkezi\n- Uygulama, GitHub’daki imzalı sürüm bildirimini otomatik denetler; yeni sürümü kullanıcı onayıyla indirir.\n- İndirme ilerlemesi, dosya boyutu ve SHA-256 doğrulaması arayüzde gösterilir.\n- “Kur ve Yeniden Başlat” sonrası sunucu kapanır; markalı güncelleme penceresi ve ilerleme çubuğu eşliğinde sessiz kurulum yapılır ve uygulama yeniden açılır.\n\n### Yeni: Yasal parametre setleri\n- Vergi dilimleri, SGK tavanı ve oranları, asgari ücret, damga vergisi ve kıdem tavanı etkin tarihli setlerden gelir.\n- İlk kurulumda “Yasal Sabitleri GitHub’dan Al” yönlendirmesi; yönetici önizlemesi ve onayından sonra uygulama.\n- Yeni setler yayınlandığında güncelleme bildirimi gibi haber verilir; eski bordrolar kullanılan mevzuat koduyla saklanır.\n- 2026 gelir vergisi tarifesi için beş dilimli (%15–%40) hesaplama desteği eklendi.\n- 2026/1 ve 2026/2 yasal parametre setleri GitHub’dan alınabilir. İşveren SGK indirim puanı sektöre göre değiştiği için Ayarlar ekranından kontrol edilmelidir.\n\n### Notlar\n- Bu sürümden itibaren uygulama içi güncelleme otomatik çalışır. v2.1.1 ve öncesinden geçiş bir kez Setup dosyasıyla yapılır.\n- Taşınabilir sürüm kendini otomatik değiştirmez; ZIP indirme bağlantısı verilir.",
+  "imza_algo": "ed25519",
+  "imza": "5VIcijB/KdS2uVTgYlv/FgFJzvGm3r4lZUO6cZhUUgLMTieCGMOz6lRngnQhin4kNXHCQVv1TR3GWAd3Emg2CA=="
+}

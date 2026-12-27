@@ -30,8 +30,52 @@ namespace DmrPersonel
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            AppDir = Path.GetDirectoryName(Application.ExecutablePath);
+            InitializePaths();
 
+            if (HasArg(args, "--open-data")) { OpenFolder(DataDir); return; }
+            if (HasArg(args, "--open-log")) { OpenLog(); return; }
+
+            int updateIndex = IndexOfArg(args, "--update");
+            if (updateIndex >= 0)
+            {
+                string setupPath = updateIndex + 1 < args.Length ? (args[updateIndex + 1] ?? "").Trim().Trim('"') : "";
+                string newVersion = updateIndex + 2 < args.Length ? (args[updateIndex + 2] ?? "").Trim().Trim('"') : "";
+                if (setupPath.Length == 0)
+                {
+                    MessageBox.Show("Güncelleme başlatılamadı: kurulum dosyası yolu belirtilmedi.\n\nGünlük: " + LogFile, "DMR-Personel Güncelleme", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                RunUpdateMode(setupPath, newVersion);
+                return;
+            }
+
+            bool createdNew;
+            using (Mutex mutex = new Mutex(true, "Local\\DMR-Personel-Tray-Mutex", out createdNew))
+            {
+                if (!createdNew)
+                {
+                    OpenExistingInstance();
+                    return;
+                }
+                try { Directory.CreateDirectory(DataDir); Directory.CreateDirectory(LogDir); }
+                catch (Exception ex) { MessageBox.Show("DMR-Personel veri klasörü oluşturulamadı:\n" + ex.Message, "DMR-Personel", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+
+                using (TrayContext context = new TrayContext(HasArg(args, "--background")))
+                {
+                    Application.Run(context);
+                }
+                try { mutex.ReleaseMutex(); } catch { }
+            }
+        }
+
+        private static void InitializePaths()
+        {
+            AppDir = Path.GetDirectoryName(Application.ExecutablePath);
+            ComputeStoragePaths();
+        }
+
+        private static void ComputeStoragePaths()
+        {
             string envData = Environment.GetEnvironmentVariable("DMR_DATA_DIR");
             if (!string.IsNullOrEmpty(envData))
             {
@@ -51,27 +95,172 @@ namespace DmrPersonel
             LogDir = Path.Combine(BaseFolder, "logs");
             LogFile = Path.Combine(LogDir, "server.log");
             PortFile = Path.Combine(BaseFolder, "port.txt");
+        }
 
-            if (HasArg(args, "--open-data")) { OpenFolder(DataDir); return; }
-            if (HasArg(args, "--open-log")) { OpenLog(); return; }
+        private static int IndexOfArg(string[] args, string name)
+        {
+            for (int i = 0; i < args.Length; i++) if (string.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) return i;
+            return -1;
+        }
 
-            bool createdNew;
-            using (Mutex mutex = new Mutex(true, "Local\\DMR-Personel-Tray-Mutex", out createdNew))
+        private static string QuoteArgument(string value)
+        {
+            if (value == null) value = "";
+            StringBuilder sb = new StringBuilder();
+            sb.Append('"');
+            int backslashes = 0;
+            foreach (char c in value)
             {
-                if (!createdNew)
+                if (c == '\\') { backslashes++; continue; }
+                if (c == '"')
                 {
-                    OpenExistingInstance();
-                    return;
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                    continue;
                 }
-                try { Directory.CreateDirectory(DataDir); Directory.CreateDirectory(LogDir); }
-                catch (Exception ex) { MessageBox.Show("DMR-Personel veri klasörü oluşturulamadı:\n" + ex.Message, "DMR-Personel", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
-
-                using (TrayContext context = new TrayContext(HasArg(args, "--background")))
-                {
-                    Application.Run(context);
-                }
-                try { mutex.ReleaseMutex(); } catch { }
+                if (backslashes > 0) { sb.Append('\\', backslashes); backslashes = 0; }
+                sb.Append(c);
             }
+            if (backslashes > 0) sb.Append('\\', backslashes * 2);
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        private static bool IsUnderDirectory(string filePath, string directory)
+        {
+            try
+            {
+                string dir = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return Path.GetFullPath(filePath).StartsWith(dir, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        private static string TempUpdateRoot
+        {
+            get { return Path.Combine(Path.GetTempPath(), "DMR-Personel-Update"); }
+        }
+
+        // Önceki güncellemelerden kalan (artık çalışmayan) geçici güncelleyici kopyalarını temizlemeyi dener.
+        private static void TryCleanupStaleRunners()
+        {
+            try
+            {
+                string root = TempUpdateRoot;
+                if (!Directory.Exists(root)) return;
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+                try { if (Directory.GetFileSystemEntries(root).Length == 0) Directory.Delete(root); } catch { }
+            }
+            catch { }
+        }
+
+        // Bu süreç (geçici kopyadan çalışan güncelleyici) çıktıktan hemen sonra kendi geçici klasörünü silmeyi dener.
+        private static void ScheduleTempCleanup(string runnerDirectory)
+        {
+            try
+            {
+                string root = Path.GetFullPath(TempUpdateRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string dir = string.IsNullOrEmpty(runnerDirectory) ? "" : Path.GetFullPath(runnerDirectory).TrimEnd(Path.DirectorySeparatorChar);
+                if (dir.Length == 0 || !dir.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return;
+                if (!Directory.Exists(dir)) return;
+                string script = "ping -n 3 127.0.0.1 >nul & rmdir /s /q \"" + dir.Replace("%", "%%") + "\"";
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/d /s /c \"" + script + "\"");
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                Process.Start(psi);
+            }
+            catch { }
+        }
+
+        private static void RunUpdateMode(string setupPath, string newVersion)
+        {
+            string runnerAppDir = Environment.GetEnvironmentVariable("DMR_UPDATE_APP_DIR");
+            bool isTempRunner = !string.IsNullOrEmpty(runnerAppDir) && IsUnderDirectory(Application.ExecutablePath, TempUpdateRoot);
+
+            if (!isTempRunner)
+            {
+                // Inno Setup, çalışan {app}\DMR-Personel.exe dosyasının üzerine yazamaz. Güncelleyiciyi
+                // geçici bir kopyadan aynı argümanlarla başlatıp hemen çıkıyoruz; kurulum sırasında
+                // AppDir'deki exe kilitli kalmaz. Gerçek kurulum klasörü env ile kopyaya aktarılır.
+                try
+                {
+                    TryCleanupStaleRunners();
+                    string tempDir = Path.Combine(TempUpdateRoot, Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(tempDir);
+                    string tempExe = Path.Combine(tempDir, "DMR-Personel.exe");
+                    File.Copy(Application.ExecutablePath, tempExe, true);
+                    ProcessStartInfo psi = new ProcessStartInfo(tempExe, "--update " + QuoteArgument(setupPath) + " " + QuoteArgument(newVersion));
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.WorkingDirectory = tempDir;
+                    psi.EnvironmentVariables["DMR_UPDATE_APP_DIR"] = AppDir;
+                    Process.Start(psi);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Güncelleme başlatılamadı:\n" + ex.Message + "\n\nGünlük: " + LogFile, "DMR-Personel Güncelleme", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    try
+                    {
+                        // Eski tray, update.flag sayesinde sessizce kapanır. Bayrağı temizleyip mevcut uygulamayı yeniden başlatmayı dene.
+                        for (int i = 0; i < 40 && IsTrayMutexHeld(); i++) Thread.Sleep(250);
+                        try { string flag = Path.Combine(BaseFolder, "update.flag"); if (File.Exists(flag)) File.Delete(flag); } catch { }
+                        if (!IsTrayMutexHeld())
+                        {
+                            string launcher = Path.Combine(AppDir, "DMR-Personel.exe");
+                            if (File.Exists(launcher))
+                            {
+                                ProcessStartInfo restart = new ProcessStartInfo(launcher);
+                                restart.UseShellExecute = false;
+                                restart.WorkingDirectory = AppDir;
+                                Process.Start(restart);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                return;
+            }
+
+            // Yalnız --update modundaki geçici kopyada: AppDir gerçek kurulum klasörüne döner,
+            // veri/günlük/port yolları normal kurallarla (DMR_DATA_DIR dahil) yeniden hesaplanır.
+            AppDir = runnerAppDir;
+            ComputeStoragePaths();
+            try
+            {
+                using (UpdateForm form = new UpdateForm(setupPath, newVersion))
+                {
+                    Application.Run(form);
+                }
+            }
+            finally
+            {
+                ScheduleTempCleanup(Path.GetDirectoryName(Application.ExecutablePath));
+            }
+        }
+
+        internal static bool IsUpdatePending()
+        {
+            try { return File.Exists(Path.Combine(BaseFolder, "update.flag")); }
+            catch { return false; }
+        }
+
+        internal static bool IsTrayMutexHeld()
+        {
+            try
+            {
+                using (Mutex mutex = Mutex.OpenExisting("Local\\DMR-Personel-Tray-Mutex"))
+                {
+                    return true;
+                }
+            }
+            catch (WaitHandleCannotBeOpenedException) { return false; }
+            catch (UnauthorizedAccessException) { return true; }
+            catch { return true; }
         }
 
         internal static bool IsPortFree(int port)
@@ -238,6 +427,12 @@ namespace DmrPersonel
             {
                 timer.Stop();
                 tray.Visible = false;
+                if (Program.IsUpdatePending())
+                {
+                    // Sunucu güncelleme için kapandı; hata göstermeden tray'i kapat, güncelleyici devam eder.
+                    ExitThread();
+                    return;
+                }
                 MessageBox.Show("DMR-Personel sunucusu beklenmedik şekilde durdu.\n\nGünlük: " + Program.LogFile, "DMR-Personel", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 ExitThread();
             }

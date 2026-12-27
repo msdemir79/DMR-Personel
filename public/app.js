@@ -21,12 +21,15 @@ const S = {
   me: null, bs: null, ayar: {}, admin: false,
   personeller: [], bordroRows: [], toplamlar: {}, digerBordro: null, kpi: null, puantaj: null, kidem: null,
   detayId: null, detay: null, onaySatirlar: [],
+  guncelleme: null, donemMevzuat: null,
 };
 const DONGU = ['C', 'T', 'B', 'Y', 'S', 'U', 'M', 'D', ''];
 
 /* ---------- iletişim ---------- */
 function oturumDustu() {
   S.puantaj = null;
+  S.guncelleme = null; S.donemMevzuat = null;
+  if (S.guncellemeZamanlayici) { clearInterval(S.guncellemeZamanlayici); S.guncellemeZamanlayici = null; }
   $('#uygulama').hidden = true; $('#giris').hidden = false;
   $('#loginHata').textContent = 'Oturumunuz sona erdi. Yeniden giriş yapın.';
 }
@@ -58,11 +61,18 @@ async function acilis() {
   $('#giris').hidden = true; $('#uygulama').hidden = false;
   const [me, bs] = await Promise.all([api('/me'), api('/bootstrap')]);
   S.me = me; S.bs = bs; S.ayar = bs.ayar; S.admin = !!bs.admin;
+  S.guncelleme = null; S.donemMevzuat = null;
   $('#navOnay').hidden = !S.admin;
+  $('#navGuncelleme').hidden = !bs.guncellemeAktif;
   if (!bs.subeler.some((s) => s.id === S.subeId)) S.subeId = bs.subeler[0]?.id || 0;
   oturumKullaniciYaz(); subeKontrolleriDoldur(); donemKontrolleriDoldur(); profilDugmeYaz(); gorunumKur();
   await veriCek();
   onaySayisiYenile();
+  if (bs.guncellemeAktif) {
+    guncellemeDurumYenile(true);
+    if (S.guncellemeZamanlayici) clearInterval(S.guncellemeZamanlayici);
+    S.guncellemeZamanlayici = setInterval(() => { if (!$('#uygulama').hidden) guncellemeDurumYenile(true); }, 15 * 60 * 1000);
+  }
 }
 function oturumKullaniciYaz() {
   const ad = S.me?.ad || S.me?.kullanici_adi || '';
@@ -93,6 +103,7 @@ const GORUNUMLER = {
   kidem: ['Kıdem / İhbar', 'Kıdem ve ihbar tazminatı hesaplaması', 'Kidem'],
   onay: ['İzin Onayları', 'Bekleyen izin taleplerini onaylayın veya reddedin', 'Onay'],
   detay: ['Personel Detayı', 'Ücret geçmişi, izinler ve bordro karşılaştırması', 'PersonelDetay'],
+  guncelleme: ['Güncellemeler', 'Uygulama sürümü ve yasal bordro parametreleri', 'Guncelleme'],
   ayar: ['Ayarlar', 'Parametreler, tanımlar ve kullanıcılar', 'Ayar'],
 };
 function gorunumKur() {
@@ -101,7 +112,7 @@ function gorunumKur() {
   const navAktif = S.view === 'detay' ? 'personel' : S.view;
   $$('.navItem').forEach((b) => b.classList.toggle('aktif', b.dataset.view === navAktif));
   for (const [v, m] of Object.entries(GORUNUMLER)) { const el = $('#view' + m[2]); if (el) el.hidden = v !== S.view; }
-  $('#btnYazdir').hidden = ['dashboard', 'ayar', 'detay', 'onay'].includes(S.view);
+  $('#btnYazdir').hidden = ['dashboard', 'ayar', 'detay', 'onay', 'guncelleme'].includes(S.view);
   $('#navOnay').hidden = !S.admin;
 }
 function menuKapat() { $('#uygulama').classList.remove('menuAcik'); $('#btnMenu').setAttribute('aria-expanded', 'false'); }
@@ -114,17 +125,20 @@ async function veriCek() {
   durumYaz('Yükleniyor…');
   const q = `yil=${ctx.yil}&ay=${ctx.ay}&sube_id=${ctx.subeId}`;
   const diger = ctx.profil === 'resmi' ? 'net' : 'resmi';
-  let p, b, k, bd;
+  let p, b, k, bd, m;
   try {
-    [p, b, k, bd] = await Promise.all([
+    [p, b, k, bd, m] = await Promise.all([
       api(`/personeller?sube_id=${ctx.subeId}&durum=`),
       api(`/bordro?${q}&profil=${ctx.profil}`),
       api(`/kpi?${q}`),
       api(`/bordro?${q}&profil=${diger}`),
+      api(`/mevzuat/donem?yil=${ctx.yil}&ay=${ctx.ay}`),
     ]);
   } catch (e) { if (tur === veriCek.tur) { durumYaz(e.message, 'hata'); if ($('#uygulama').hidden === false) bildir(e.message, true); } return; }
   if (tur !== veriCek.tur) return;
   S.personeller = p; S.bordroRows = b.rows; S.toplamlar = b.toplamlar; S.digerBordro = bd; S.kpi = k;
+  S.donemMevzuat = m;
+  if (S.bs) { S.bs.eksikAyarlar = m.eksikAyarlar || []; S.bs.mevzuatAyarHatalari = m.ayarHatalari || []; }
   try {
     if (ctx.view === 'dashboard') dashboardYaz();
     else if (ctx.view === 'personel') personelYaz();
@@ -135,10 +149,12 @@ async function veriCek() {
     else if (ctx.view === 'ayar') ayarYaz();
     else if (ctx.view === 'onay') await onayYaz(tur);
     else if (ctx.view === 'detay') await detayYaz(tur);
+    else if (ctx.view === 'guncelleme') guncellemeYaz();
   } catch (e) { if (tur === veriCek.tur) { durumYaz(e.message, 'hata'); bildir(e.message, true); } return; }
   if (tur !== veriCek.tur) return;
   durumYaz(`${donemBaslik()} · ${subeAdi() || 'Tüm şubeler'} · ${S.personeller.length} personel`);
   if (S.admin) onaySayisiYenile();
+  if (ctx.view === 'dashboard' && S.bs?.guncellemeAktif) guncellemeDurumYenile(true);
 }
 
 async function gorunumeGit(view) {
@@ -201,6 +217,7 @@ function dashboardYaz() {
     ${satir('Gayrı resmî bordro', netRows ? `<span class="rozet tamam">${netRows} personel hesaplandı</span>` : '<span class="rozet notr">Henüz hesaplanmadı</span>')}
     ${satir('Personel kaydı', `<span class="rozet notr">${S.personeller.length} kayıt</span>`)}
   </ul>`;
+  guncellemeBildirimleriYaz();
 }
 function profilKartHtml(kod, veri) {
   const p = profilBilgi(kod); const rows = veri?.rows || []; const t = veri?.toplamlar || {};
@@ -766,6 +783,15 @@ function ayarYaz() {
     g.alanlar.push(a);
   }
   const zorunlular = S.bs.zorunluAyarlar || [];
+  const mevzuatNotu = $('#ayarMevzuatNotu');
+  if (mevzuatNotu) {
+    mevzuatNotu.hidden = false;
+    if (S.donemMevzuat?.set) {
+      mevzuatNotu.innerHTML = `Bu dönemde <b>${esc(S.donemMevzuat.set.ad)}</b> (${esc(S.donemMevzuat.set.kod)}) yasal parametre seti etkin. Aşağıdaki resmî alanlara elle girilen değerler bu dönemde kullanılmaz; resmî sabitler Güncellemeler ekranından GitHub’dan alınır. İşveren SGK indirim puanı sektöre ve teşvik şartına göre değişir; ilgili alanı burada kontrol edin.`;
+    } else {
+      mevzuatNotu.innerHTML = 'Bu dönem için yasal parametre seti seçili değil. Resmî bordro, aşağıdaki elle girilen ayarlarla hesaplanır. Güncel resmî sabitleri <b>Güncellemeler</b> ekranından GitHub’dan alabilirsiniz.';
+    }
+  }
   $('#ayarFormu').innerHTML = gruplar.map((g) => `<div class="ayarGrup"><h4>${esc(g.ad)}</h4>${g.alanlar.map((a) => `<label class="ayarAlan"><span>${esc(a.etiket || a.anahtar)}${zorunlular.includes(a.anahtar) ? '<span class="zorunlu" title="Resmî bordro için zorunlu">*</span>' : ''}</span><input data-k="${esc(a.anahtar)}" value="${esc(a.deger ?? '')}" ${admin ? '' : 'disabled'} inputmode="decimal" autocomplete="off"></label>`).join('')}</div>`).join('');
   $('#btnAyarKaydet').hidden = !admin;
   for (const id of ['#inpDepartmanKod', '#inpDepartmanAd', '#btnDepartmanEkle', '#inpMeslekAd', '#btnMeslekEkle', '#btnSubeEkle']) { const el = $(id); if (el) el.hidden = !admin; }
@@ -886,12 +912,15 @@ function bordroYaz() {
   const eksik = S.bs.eksikAyarlar || [];
   $('#bordroProfilAd').textContent = p.ad;
   const rozet = $('#bordroProfilRozet'); rozet.textContent = S.profil === 'resmi' ? 'Vergili · SGK' : 'Vergisiz · net'; rozet.className = 'rozet ' + S.profil;
-  $('#bordroAciklama').textContent = p.aciklama + (S.profil === 'net' ? ' Resmî beyan yerine geçmez.' : ' Kümülatif vergi, aynı yılın önceki resmî bordro satırlarından hesaplanır; yılı baştan sona sırayla hesaplayın.');
+  const mevzuatNotu = S.profil === 'resmi'
+    ? (S.donemMevzuat?.set ? ` Yasal parametre seti: ${S.donemMevzuat.set.kod} — ${S.donemMevzuat.set.ad}.` : ' Bu dönem için yasal parametre seti seçili değil; elle girilen resmî ayarlar kullanılıyor.')
+    : '';
+  $('#bordroAciklama').textContent = p.aciklama + (S.profil === 'net' ? ' Resmî beyan yerine geçmez.' : ' Kümülatif vergi, aynı yılın önceki resmî bordro satırlarından hesaplanır; yılı baştan sona sırayla hesaplayın.' + mevzuatNotu);
   const uy = $('#bordroAyarUyari');
   if (S.profil === 'resmi' && eksik.length) {
     const adlar = eksik.map((k) => (S.bs.ayarList.find((a) => a.anahtar === k) || {}).etiket || k);
     uy.hidden = false; uy.className = 'uyariKart';
-    uy.innerHTML = `<svg class="ico"><use href="#ico-info"/></svg><div><strong>Resmî bordro için ${eksik.length} zorunlu ayar eksik.</strong><div class="minik">${esc(adlar.join(', '))}</div></div><button type="button" class="btn mini" data-git="ayar">Ayarlara git</button>`;
+    uy.innerHTML = `<svg class="ico"><use href="#ico-info"/></svg><div><strong>Resmî bordro için ${eksik.length} zorunlu ayar eksik.</strong><div class="minik">${esc(adlar.join(', '))}</div></div><span class="baslikEylem" style="margin-left:auto">${S.admin && !S.donemMevzuat?.set ? '<button type="button" class="btn mini" data-git="guncelleme">Yasal Sabitleri GitHub\'dan Al</button>' : ''}<button type="button" class="btn mini" data-git="ayar">Ayarlara git</button></span>`;
   } else uy.hidden = true;
   $('#btnMaas').disabled = S.profil === 'resmi' && eksik.length > 0;
   $('#btnPusula').disabled = rows.length === 0;
@@ -940,7 +969,7 @@ function bordroYaz() {
 }
 async function maasHesapla() {
   const profil = S.profil;
-  if (profil === 'resmi' && (S.bs.eksikAyarlar || []).length) { bildir('Resmî bordro için ayarlar eksik. Ayarlar ekranından zorunlu alanları doldurun.', true); return; }
+  if (profil === 'resmi' && (S.bs.eksikAyarlar || []).length) { bildir('Resmî bordro için ayarlar eksik. Güncellemeler ekranından yasal sabitleri alabilir veya Ayarlar ekranından alanları doldurabilirsiniz.', true); return; }
   durumYaz('Bordro hesaplanıyor…');
   try {
     const r = await api('/maas-hesapla', { method: 'POST', data: { yil: S.yil, ay: S.ay, profil, sube_id: S.subeId } });
@@ -1102,6 +1131,210 @@ function sifreModalAc() {
   });
 }
 
+/* ---------- güncellemeler ---------- */
+let guncellemeYoklama = null;
+
+function guncellemeDegerYaz(deger, etiket = '') {
+  if (deger === null || deger === undefined || deger === '') return '—';
+  const n = Number(deger);
+  if (!Number.isFinite(n)) return esc(deger);
+  const s = n.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
+  if (/\(%\)|oran|%/i.test(etiket)) return `%${s}`;
+  if (/TL|₺|ücret|tavan|tutar|sınır|matrah/i.test(etiket)) return `${para(n)} ₺`;
+  return s;
+}
+
+function guncellemeYoklamaPlanla(ms = 1800) {
+  if (guncellemeYoklama) clearTimeout(guncellemeYoklama);
+  guncellemeYoklama = setTimeout(async () => {
+    guncellemeYoklama = null;
+    await guncellemeDurumYenile(true);
+    const d = S.guncelleme;
+    if (S.view === 'guncelleme' && d && (d.kontrolEdiliyor || d.indirme?.durum === 'indiriliyor')) guncellemeYoklamaPlanla(1500);
+  }, ms);
+}
+
+function guncellemeRozetiYaz() {
+  const d = S.guncelleme;
+  const sayi = (d?.uygulama?.guncellemeVar ? 1 : 0) + ((d?.mevzuat?.yeniSetler || []).length ? 1 : 0);
+  const rozet = $('#guncellemeRozet');
+  if (rozet) { rozet.hidden = !sayi; rozet.textContent = String(sayi); }
+  const nav = $('#navGuncelleme');
+  if (nav) nav.hidden = !S.bs?.guncellemeAktif;
+  if (S.view === 'dashboard') guncellemeBildirimleriYaz();
+}
+
+function guncellemeBildirimleriYaz() {
+  const kutu = $('#dashGuncelleme');
+  if (!kutu) return;
+  if (!S.bs?.guncellemeAktif) { kutu.hidden = true; kutu.innerHTML = ''; return; }
+  const d = S.guncelleme;
+  const parcalar = [];
+  if (d?.kontrolEdiliyor && !d?.sonKontrol) parcalar.push('<div class="uyariKart normal"><svg class="ico"><use href="#ico-refresh"/></svg><div><strong>Güncellemeler denetleniyor…</strong></div></div>');
+  if (d?.uygulama?.guncellemeVar) {
+    parcalar.push(`<div class="uyariKart"><svg class="ico"><use href="#ico-info"/></svg><div><strong>Yeni uygulama sürümü yayınlandı: v${esc(d.uygulama.surum)}</strong><div class="minik">Mevcut sürümünüz v${esc(d.mevcutSurum)}. İsterseniz güncelleyebilirsiniz.</div></div><button type="button" class="btn mini" data-git="guncelleme">İncele</button></div>`);
+  }
+  const yeniSetler = d?.mevzuat?.yeniSetler || [];
+  if (yeniSetler.length) {
+    parcalar.push(`<div class="uyariKart"><svg class="ico"><use href="#ico-info"/></svg><div><strong>Yeni yasal parametre seti yayınlandı: ${esc(yeniSetler.map((s) => s.ad).join(', '))}</strong><div class="minik">Resmî bordroda kullanılmadan önce yönetici incelemesi ve onayı gerekir.</div></div><button type="button" class="btn mini" data-git="guncelleme">İncele</button></div>`);
+  }
+  const eksik = S.donemMevzuat?.eksikAyarlar || [];
+  if (S.donemMevzuat && !S.donemMevzuat.set && eksik.length) {
+    parcalar.push(S.admin
+      ? '<div class="uyariKart"><svg class="ico"><use href="#ico-info"/></svg><div><strong>Resmî bordro için yasal parametre seti seçili değil.</strong><div class="minik">Yasal sabitleri GitHub’dan alıp inceleyerek uygulayabilirsiniz.</div></div><button type="button" class="btn mini" data-git="guncelleme">Yasal Sabitleri GitHub’dan Al</button></div>'
+      : '<div class="uyariKart normal"><svg class="ico"><use href="#ico-info"/></svg><div><strong>Resmî bordro için yasal parametre seti henüz yüklenmemiş.</strong><div class="minik">Yöneticinizden Güncellemeler ekranından yasal sabitleri almasını isteyebilirsiniz.</div></div></div>');
+  }
+  if (!parcalar.length) { kutu.hidden = true; kutu.innerHTML = ''; return; }
+  kutu.hidden = false; kutu.innerHTML = parcalar.join('');
+}
+
+async function guncellemeDurumYenile(sessiz = false) {
+  if (!S.bs?.guncellemeAktif) { guncellemeRozetiYaz(); return; }
+  if (guncellemeDurumYenile.calisiyor) return;
+  guncellemeDurumYenile.calisiyor = true;
+  try {
+    const d = await api('/guncelleme/durum');
+    S.guncelleme = d;
+    guncellemeRozetiYaz();
+    if (S.view === 'guncelleme') guncellemeYaz();
+    if (d.kontrolEdiliyor || d.indirme?.durum === 'indiriliyor') guncellemeYoklamaPlanla(1500);
+  } catch (e) { if (!sessiz) bildir(e.message, true); }
+  finally { guncellemeDurumYenile.calisiyor = false; }
+}
+
+function guncellemeYaz() {
+  const d = S.guncelleme;
+  const uKart = $('#guncellemeUygulamaKart'), mKart = $('#guncellemeMevzuatKart'), yKart = $('#guncellemeYerelKart');
+  if (!uKart || !mKart || !yKart) return;
+  if (!S.bs?.guncellemeAktif) {
+    $('#guncellemeOzet').innerHTML = '<span class="cip">Güncelleme denetimi bu kurulumda kapalı.</span>';
+    uKart.innerHTML = '<h3>Uygulama güncellemesi</h3><p class="minik">Bu kurulumda uzaktan güncelleme denetimi devre dışı.</p>';
+    mKart.innerHTML = '<h3>Yasal parametreler</h3><p class="minik">GitHub’dan yasal parametre alma özelliği bu kurulumda kapalı.</p>';
+    yKart.innerHTML = '';
+    return;
+  }
+  if (!d) {
+    $('#guncellemeOzet').innerHTML = '<span class="cip">Güncellemeler denetleniyor…</span>';
+    uKart.innerHTML = '<h3>Uygulama güncellemesi</h3><p class="minik">Lütfen bekleyin.</p>';
+    mKart.innerHTML = '<h3>Yasal parametreler</h3><p class="minik">Lütfen bekleyin.</p>';
+    yKart.innerHTML = '';
+    if (!guncellemeDurumYenile.calisiyor) guncellemeDurumYenile(true);
+    return;
+  }
+  const son = d.sonKontrol ? new Date(d.sonKontrol).toLocaleString('tr-TR') : 'Henüz kontrol edilmedi';
+  const u = d.uygulama, ind = d.indirme || {};
+  $('#guncellemeOzet').innerHTML = `<span class="cip">Uygulama: <b>v${esc(d.mevcutSurum || S.bs?.surum || '')}</b></span><span class="cip">Son kontrol: <b>${esc(son)}</b></span>${d.kontrolEdiliyor ? '<span class="cip">Denetleniyor…</span>' : ''}${d.hata ? `<div class="uyariKart normal" style="margin-top:8px"><svg class="ico"><use href="#ico-info"/></svg><div class="minik">${esc(d.hata)}</div></div>` : ''}`;
+
+  let uhtml = `<h3>Uygulama güncellemesi</h3><p class="minik">Mevcut sürüm: <b>v${esc(d.mevcutSurum)}</b></p>`;
+  if (u?.guncellemeVar) {
+    uhtml += `<div class="guncellemeSurum"><strong>v${esc(u.surum)}</strong><span class="rozet tamam">Yeni sürüm yayında</span></div>`;
+    if (u.notlar) uhtml += `<div class="guncellemeNot">${esc(u.notlar)}</div>`;
+    uhtml += `<p class="minik">${u.yayin_tarihi ? 'Yayın: ' + esc(trTarih(u.yayin_tarihi)) + ' · ' : ''}${(Number(u.boyut) / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB</p>`;
+    if (ind.durum === 'indiriliyor' && ind.surum === u.surum) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(ind.yuzde) || 0)));
+      uhtml += `<div class="ilerlemeUst"><span>İndiriliyor…</span><span>%${pct}</span></div><div class="ilerleme" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div><p class="minik">${((Number(ind.indirilen) || 0) / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} / ${((Number(ind.toplam) || 0) / 1048576).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} MB</p>`;
+    } else if (ind.durum === 'hazir' && ind.surum === u.surum) {
+      uhtml += '<p class="minik" style="color:#166534"><b>İndirildi ve SHA-256 ile doğrulandı.</b> Kurulum için onayınız gerekiyor.</p>';
+      uhtml += S.admin ? '<button type="button" class="btn birincil" data-guncelleme-kur>Kur ve Yeniden Başlat</button>' : '<p class="minik">Kurulumu sunucu bilgisayarındaki yönetici başlatabilir.</p>';
+    } else if (ind.durum === 'hata' && ind.surum === u.surum) {
+      uhtml += `<div class="uyariKart normal"><svg class="ico"><use href="#ico-info"/></svg><div class="minik">İndirilemedi: ${esc(ind.hata || 'bilinmeyen hata')}</div></div>`;
+      if (S.admin) uhtml += '<button type="button" class="btn birincil" data-guncelleme-indir>Yeniden İndir</button>';
+    } else if (S.admin) {
+      uhtml += '<button type="button" class="btn birincil" data-guncelleme-indir>Güncellemeyi İndir</button>';
+    } else {
+      uhtml += '<p class="minik">Güncellemeyi sunucu bilgisayarındaki yönetici başlatabilir.</p>';
+    }
+  } else if (!d.kontrolEdiliyor) {
+    uhtml += `<p class="minik" style="color:#166534"><b>En son sürümü kullanıyorsunuz.</b></p>`;
+  }
+  uKart.innerHTML = uhtml;
+
+  let mhtml = '<h3>Yasal parametreler</h3><p class="minik">GitHub’daki imzalı yasal parametre setleri. Yeni setler önce incelenir, yönetici onayıyla uygulanır; eski bordrolar kendiliğinden değişmez.</p>';
+  if (d.mevzuat) {
+    const yeni = d.mevzuat.yeniSetler || [];
+    if (yeni.length) {
+      mhtml += `<p class="minik"><b>${yeni.length} yeni veya güncellenmiş yasal set</b> yayında.</p>`;
+      yeni.forEach((s) => {
+        mhtml += `<div class="yasalSet"><div class="baslikYan"><h4>${esc(s.kod)} · ${esc(s.ad)}</h4><span class="rozet tamam">Yeni</span></div><p>Geçerlilik: <b>${esc(trTarih(s.gecerlilik_baslangic))} – ${esc(trTarih(s.gecerlilik_bitis))}</b></p>${S.admin ? `<div class="baslikEylem"><button type="button" class="btn mini birincil" data-guncelleme-onizle="${esc(s.kod)}">İncele ve Uygula</button></div>` : '<p class="minik">Yönetici onayından sonra uygulanır.</p>'}</div>`;
+      });
+    } else {
+      mhtml += `<p class="minik" style="color:#166534"><b>Yayınlanmış tüm yasal setler bu bilgisayarda yüklü.</b></p>`;
+    }
+    if (d.mevzuat.guncellenme_tarihi) mhtml += `<p class="minik" style="margin-top:10px">Dizin tarihi: ${esc(trTarih(d.mevzuat.guncellenme_tarihi))}</p>`;
+  } else if (!d.kontrolEdiliyor) {
+    mhtml += '<p class="minik">Henüz yayınlanmış yasal parametre seti bilgisi alınamadı.</p>';
+  }
+  mhtml += '<p class="minik" style="margin-top:10px">Kaynak: <a href="https://github.com/msdemir79/DMR-Personel/tree/main/mevzuat" target="_blank" rel="noopener">GitHub · mevzuat klasörü</a></p>';
+  mKart.innerHTML = mhtml;
+
+  const yerel = d.yerelMevzuat || [];
+  let yhtml = `<div class="kartBaslik"><h3>Bu bilgisayardaki yasal setler</h3><span class="minik">${yerel.length} kayıt</span></div>`;
+  if (!yerel.length) yhtml += '<p class="minik">Henüz yasal parametre seti yüklenmedi. Yukarıdaki listeden bir set inceleyip onaylayabilirsiniz.</p>';
+  else yhtml += `<div class="tabloSar kisa"><table class="veri"><thead><tr><th>Kod</th><th>Ad</th><th>Geçerlilik</th><th>Kaynak</th><th>Durum</th></tr></thead><tbody>${yerel.map((s) => `<tr><td><b>${esc(s.kod)}</b></td><td>${esc(s.ad)}</td><td>${esc(trTarih(s.gecerlilik_baslangic))} – ${esc(trTarih(s.gecerlilik_bitis))}</td><td>${s.kaynak_url ? `<a href="${esc(s.kaynak_url)}" target="_blank" rel="noopener">${esc(s.kaynak || 'Kaynak')}</a>` : esc(s.kaynak || '—')}</td><td><span class="rozet ${s.aktif ? 'tamam' : 'kilitli'}">${s.aktif ? 'Etkin' : 'Pasif'}</span></td></tr>`).join('')}</tbody></table></div>`;
+  yKart.innerHTML = yhtml;
+}
+
+async function guncellemeDenetleTikla() {
+  const btn = $('#btnGuncellemeDenetle');
+  if (btn) btn.disabled = true;
+  durumYaz('Güncellemeler denetleniyor…');
+  try {
+    const d = await api('/guncelleme/denetle', { method: 'POST' });
+    S.guncelleme = d; guncellemeRozetiYaz();
+    if (S.view === 'guncelleme') guncellemeYaz();
+    bildir(d.hata ? 'Denetim tamamlandı ancak bir kaynağa ulaşılamadı: ' + d.hata : 'Güncellemeler denetlendi.', !!d.hata);
+  } catch (e) { bildir(e.message, true); durumYaz(e.message, 'hata'); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+async function guncellemeIndirBaslat() {
+  if (!S.admin) return bildir('Güncellemeyi yalnız yönetici indirebilir.', true);
+  if (S.guncelleme) S.guncelleme.indirme = { ...(S.guncelleme.indirme || {}), durum: 'indiriliyor', yuzde: 0 };
+  if (S.view === 'guncelleme') guncellemeYaz();
+  guncellemeYoklamaPlanla(500);
+  durumYaz('Güncelleme indiriliyor…');
+  try {
+    const r = await api('/guncelleme/uygulama/indir', { method: 'POST' });
+    if (r.durum) S.guncelleme = r.durum;
+    guncellemeRozetiYaz();
+    if (S.view === 'guncelleme') guncellemeYaz();
+    bildir('Güncelleme indirildi ve SHA-256 ile doğrulandı.');
+  } catch (e) { bildir(e.message, true); durumYaz(e.message, 'hata'); if (S.view === 'guncelleme') guncellemeYaz(); }
+}
+
+async function guncellemeKurBaslat() {
+  if (!S.admin) return bildir('Güncellemeyi yalnız yönetici kurabilir.', true);
+  if (!confirm('DMR-Personel şimdi güncellenecek ve uygulama yeniden başlatılacak. Yerel ağdaki diğer oturumlar geçici olarak kesilebilir. Devam edilsin mi?')) return;
+  try {
+    await api('/guncelleme/uygulama/kur', { method: 'POST' });
+    bildir('Güncelleme başlatıldı. Kurulum penceresi birazdan açılacak; lütfen bekleyin.');
+    const kart = $('#guncellemeUygulamaKart');
+    if (kart) kart.innerHTML = '<h3>Uygulama güncellemesi</h3><p class="minik"><b>Güncelleme başlatıldı.</b> Sunucu yeniden başlatılıyor; kurulum penceresi açılacak.</p>';
+  } catch (e) { bildir(e.message, true); }
+}
+
+async function guncellemeOnizlemeAc(kod) {
+  if (!S.admin) return bildir('Yasal seti yalnız yönetici uygulayabilir.', true);
+  durumYaz('Yasal parametre seti indiriliyor ve doğrulanıyor…');
+  try {
+    const r = await api('/mevzuat/onizleme', { method: 'POST', data: { kod } });
+    const s = r.set;
+    const satirlar = r.farklar.map((f) => `<tr class="${f.degisti ? 'degisim' : ''}"><td>${esc(f.etiket)}</td><td>${guncellemeDegerYaz(f.eski, f.etiket)}</td><td>${guncellemeDegerYaz(f.yeni, f.etiket)}</td></tr>`).join('');
+    const govde = `<div class="bilgiKutu"><b>${esc(s.ad)}</b> · ${esc(s.kod)}<br>Geçerlilik: <b>${esc(trTarih(s.gecerlilik_baslangic))} – ${esc(trTarih(s.gecerlilik_bitis))}</b> · Yayın: ${esc(trTarih(s.yayim_tarihi))}<br>Kaynak: ${s.kaynak_url ? `<a href="${esc(s.kaynak_url)}" target="_blank" rel="noopener">${esc(s.kaynak || s.kaynak_url)}</a>` : esc(s.kaynak || '—')}</div>${s.aciklama ? `<p class="minik">${esc(s.aciklama)}</p>` : ''}<p class="minik">Değişen alanlar vurgulanmıştır. Uygulandığında bu tarih aralığını kapsayan önceki etkin yasal setler pasifleşir; kilitli bordrolar değişmez.</p><div class="tabloSar kisa"><table class="farkTablo"><thead><tr><th>Parametre</th><th>Mevcut</th><th>Yeni</th></tr></thead><tbody>${satirlar}</tbody></table></div>`;
+    acModal({
+      baslik: 'Yasal Parametre Setini İncele', altBaslik: r.mevcutSetKodu ? `Mevcut set: ${r.mevcutSetKodu} → ${s.kod}` : `Bu set ilk kez uygulanacak (${s.kod})`, govde, saveText: 'Onayla ve Uygula', genis: true,
+      onSave: async () => {
+        const x = await api('/mevzuat/uygula', { method: 'POST', data: { kod } });
+        await guncellemeDurumYenile(true);
+        await veriCek();
+        const ek = x.etkilenenBordro?.length ? ` ${x.etkilenenBordro.length} dönemde açık bordro var; bu dönemleri Maaş Hesapla ile yeniden hesaplayın.` : '';
+        bildir(x.mesaj + ek);
+        durumYaz(x.mesaj);
+      },
+    });
+  } catch (e) { bildir(e.message, true); durumYaz(e.message, 'hata'); }
+}
+
 /* ---------- rapor indirme ---------- */
 function raporIndir(tur, parametreler) {
   const q = new URLSearchParams();
@@ -1258,6 +1491,15 @@ function baglantilariKur() {
     const kayit = (S.bs[tur + (tur === 'meslek' ? 'ler' : 'lar')] || []).find((x) => x.id === +id); if (!kayit) return;
     if (e.target.dataset.del) { try { await silKayit(tur, kayit.id); } catch (err) { bildir(err.message, true); } return; }
     yenidenAdlandir(tur, kayit);
+  });
+  $('#btnGuncellemeDenetle').onclick = guncellemeDenetleTikla;
+  $('#viewGuncelleme').addEventListener('click', async (e) => {
+    const indir = e.target.closest('[data-guncelleme-indir]');
+    if (indir) return guncellemeIndirBaslat();
+    const kur = e.target.closest('[data-guncelleme-kur]');
+    if (kur) return guncellemeKurBaslat();
+    const onizle = e.target.closest('[data-guncelleme-onizle]');
+    if (onizle) return guncellemeOnizlemeAc(onizle.dataset.guncellemeOnizle);
   });
 
   $('#modalSar').onclick = (e) => { if (e.target === $('#modalSar')) modalKapat(); };

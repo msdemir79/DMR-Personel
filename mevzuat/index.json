@@ -1,0 +1,27 @@
+{
+  "surum": 1,
+  "guncellenme_tarihi": "2026-12-28",
+  "aciklama": "DMR-Personel imzalı yasal parametre setleri. En güncel resmî sabitler bu dizinden alınır.",
+  "setler": [
+    {
+      "kod": "2026-1",
+      "ad": "2026 Ocak–Haziran Yasal Parametreleri",
+      "gecerlilik_baslangic": "2026-01-01",
+      "gecerlilik_bitis": "2026-06-30",
+      "dosya": "setler/2026-1.json",
+      "sha256": "4207d399ac99b5c75de2f6161782cd14a46288003e2e6346e1df44a628e3a48c",
+      "boyut": 1277
+    },
+    {
+      "kod": "2026-2",
+      "ad": "2026 Temmuz–Aralık Yasal Parametreleri",
+      "gecerlilik_baslangic": "2026-07-01",
+      "gecerlilik_bitis": "2026-12-31",
+      "dosya": "setler/2026-2.json",
+      "sha256": "3a3f4f98e53302ed855f9c6cc709d73807a9de2deb234879e8e507c530602aa5",
+      "boyut": 1351
+    }
+  ],
+  "imza_algo": "ed25519",
+  "imza": "8a4tH1YNkSTL7qAQup5/uDtSDH/AB+wbTbPAdLhrT/TgdJvMBuCbQfFcBuRxSfBG1MPHWtU29q+MEJHcZzmSCg=="
+}

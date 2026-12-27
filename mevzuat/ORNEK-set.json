@@ -1,0 +1,33 @@
+{
+  "_aciklama": "SADECE ŞABLONDUR; rakamlar resmî değer değildir ve yayınlanmamalıdır. Gerçek değerlerle mevzuat/setler/2026-2.json olarak kaydedin, sonra node tools/mevzuat-yayinla.mjs çalıştırın.",
+  "kod": "2026-2",
+  "ad": "2026 Temmuz–Aralık Yasal Parametreleri",
+  "gecerlilik_baslangic": "2026-07-01",
+  "gecerlilik_bitis": "2026-12-31",
+  "yayim_tarihi": "2026-07-01",
+  "kaynak": "Resmî Gazete / SGK / GİB duyuruları",
+  "kaynak_url": "https://www.sgk.gov.tr/",
+  "aciklama": "Dönem başında yürürlüğe giren resmî sabitler. Yayınlamadan önce tüm alanları resmî kaynaktan doğrulayın.",
+  "parametreler": {
+    "asgari_ucret_brut_1": 30000,
+    "agi_tutari": 0,
+    "sgk_isci_oran": 14,
+    "sgk_issizlik_oran": 1,
+    "sgk_tavan_1": 200000,
+    "sgk_isveren_oran": 20.75,
+    "isveren_issizlik_oran": 2,
+    "sgk_indirim_oran": 5,
+    "vergi_dilimi_1": 150000,
+    "vergi_dilimi_oran_1": 15,
+    "vergi_dilimi_2": 300000,
+    "vergi_dilimi_oran_2": 20,
+    "vergi_dilimi_3": 700000,
+    "vergi_dilimi_oran_3": 27,
+    "vergi_dilimi_oran_4": 35,
+    "vergi_dilimi_4": 5300000,
+    "vergi_dilimi_oran_5": 40,
+    "damga_oran": 0.759,
+    "bes_tavan_oran": 30,
+    "kidem_tavan": 50000
+  }
+}

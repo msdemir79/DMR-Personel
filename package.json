@@ -1,18 +1,22 @@
 {
   "name": "dmr-personel",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "DMR-Personel — personel, puantaj, resmî ve gayrı resmî bordro yönetimi (SQLite, yerel ağ)",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/payroll.test.js && node test/rapor.test.mjs",
+    "test": "node test/payroll.test.js && node test/rapor.test.mjs && node test/mevzuat.test.mjs && node test/guncelleme.test.mjs",
+    "test:mevzuat": "node test/mevzuat.test.mjs",
+    "test:guncelleme": "node test/guncelleme.test.mjs",
+    "test:guncelleme-e2e": "node test/guncelleme-e2e.mjs",
+    "test:guncelleme-ui": "node test/guncelleme-ui.mjs",
     "test:rapor": "node test/rapor.test.mjs",
     "test:reconcile": "node test/denklestirme.mjs",
     "test:e2e": "node test/e2e-calistir.mjs",
     "test:ui": "node test/ui-kontrol.mjs",
-    "gorsel": "node test/ui-kontrol.mjs --gorsel",
-    "test:all": "node test/payroll.test.js && node test/rapor.test.mjs && node test/denklestirme.mjs && node test/e2e-calistir.mjs"
+    "gorsel": "node test/ui-kontrol.mjs --gorsel && node test/guncelleme-ui.mjs --gorsel",
+    "test:all": "node test/payroll.test.js && node test/rapor.test.mjs && node test/mevzuat.test.mjs && node test/guncelleme.test.mjs && node test/denklestirme.mjs && node test/guncelleme-e2e.mjs && node test/e2e-calistir.mjs"
   },
   "engines": {
     "node": ">=22.13"

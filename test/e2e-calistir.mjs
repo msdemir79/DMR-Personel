@@ -12,7 +12,7 @@ const port = 17500 + Math.floor(Math.random() * 300);
 const bekle = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const sunucu = spawn(process.execPath, ['server.js'], {
-  cwd: KOK, env: { ...process.env, PORT: String(port), DMR_DATA_DIR: veriKlasoru }, stdio: ['ignore', 'pipe', 'pipe'],
+  cwd: KOK, env: { ...process.env, PORT: String(port), DMR_DATA_DIR: veriKlasoru, DMR_GUNCELLEME_KAPALI: '1', DMR_OTOMATIK_GUNCELLEME: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 let sunucuLog = ''; sunucu.stdout.on('data', (d) => sunucuLog += d); sunucu.stderr.on('data', (d) => sunucuLog += d);
 let cikisKodu = 1;

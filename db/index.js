@@ -34,7 +34,9 @@ export const AYAR_GRUPLARI = [
     ['vergi_dilimi_oran_2', '', '2. dilim oranı (%)'],
     ['vergi_dilimi_3', '', '3. dilim üst sınırı (TL)'],
     ['vergi_dilimi_oran_3', '', '3. dilim oranı (%)'],
-    ['vergi_dilimi_oran_4', '', '4. dilim oranı (%) — son dilim sınırsızdır'],
+    ['vergi_dilimi_oran_4', '', '4. dilim oranı (%)'],
+    ['vergi_dilimi_4', '', '4. dilim üst sınırı (TL) — beş dilimli tarife için'],
+    ['vergi_dilimi_oran_5', '', '5. dilim oranı (%) — son dilim sınırsızdır'],
   ] },
   { ad: 'Damga Vergisi ve BES', alanlar: [
     ['damga_oran', '0.759', 'Damga vergisi oranı (%)'],
@@ -62,6 +64,7 @@ const EK_KOLONLAR = {
     isveren_sgk: 'REAL DEFAULT 0',
     isveren_issizlik: 'REAL DEFAULT 0',
     isveren_maliyet: 'REAL DEFAULT 0',
+    mevzuat_kodu: "TEXT DEFAULT ''",
   },
   izin: {
     durum: "TEXT DEFAULT 'onaylandi'",
@@ -101,7 +104,7 @@ function migrate(db) {
     const simdi = new Date().toISOString();
     for (const p of gecmisiOlmayan) ins.run(p.id, p.giris_tarihi || simdi.slice(0, 10), p.net_maas || 0, p.brut_maas || 0, 'Başlangıç kaydı', 'Mevcut ücret bilgisi', simdi);
   }
-  db.exec('PRAGMA user_version = 3');
+  db.exec('PRAGMA user_version = 4');
 }
 
 export function openDb(dataDir) {

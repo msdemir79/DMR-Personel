@@ -1,7 +1,7 @@
 ; DMR-Personel — Windows installer (Inno Setup 6)
 ; Build: installer\build.ps1   (ISCC.exe /DAppVersion=<sürüm> Dmr-Personel.iss)
 #ifndef AppVersion
-  #define AppVersion "2.1.1"
+  #define AppVersion "2.2.0"
 #endif
 
 [Setup]

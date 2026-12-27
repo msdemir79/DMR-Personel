@@ -73,7 +73,7 @@ class CDP {
 
 try {
   // ---- sunucu ----
-  server = spawn(process.execPath, ['server.js'], { cwd: KOK, env: { ...process.env, PORT: String(port), DMR_DATA_DIR: dataDir }, stdio: ['ignore', 'pipe', 'pipe'] });
+  server = spawn(process.execPath, ['server.js'], { cwd: KOK, env: { ...process.env, PORT: String(port), DMR_DATA_DIR: dataDir, DMR_GUNCELLEME_KAPALI: '1', DMR_OTOMATIK_GUNCELLEME: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let sunucuLog = ''; server.stdout.on('data', (d) => sunucuLog += d); server.stderr.on('data', (d) => sunucuLog += d);
   await bekle(async () => (await fetch(base + '/')).ok, 12000, 'sunucu açılışı');
   adim('Sunucu taze ve geçici veritabanıyla açıldı');

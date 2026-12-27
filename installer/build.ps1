@@ -56,7 +56,7 @@ $cscAday = @(
 $csc = $cscAday | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $csc) { throw '.NET Framework C# derleyicisi (csc.exe) bulunamadı.' }
 $launcher = Join-Path $app 'DMR-Personel.exe'
-& $csc /nologo /target:winexe /codepage:65001 "/out:$launcher" "/win32icon:$here\DMR-Personel.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$here\DmrLauncher.cs"
+& $csc /nologo /target:winexe /codepage:65001 "/out:$launcher" "/win32icon:$here\DMR-Personel.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll "$here\DmrLauncher.cs" "$here\UpdateForm.cs" "/resource:$here\DMR-Personel.png,DMR-Personel.Logo.png"
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path $launcher)) { throw 'Başlatıcı derlenemedi.' }
 Write-Host 'Windows başlatıcı derlendi.'
 

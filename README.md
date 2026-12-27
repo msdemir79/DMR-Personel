@@ -17,6 +17,8 @@ Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Perso
 - **Raporlar:** Puantaj, bordro, personel ve izin listeleri için CSV, Excel ve PDF dışa aktarma. Excel puantaj raporu gün gün matrisi, PDF puantaj raporu özet tabloyu içerir.
 - **Personel detayı:** Ücret geçmişi, izin kayıtları, aylık puantaj özeti ve resmî/gayrı resmî bordronun yan yana karşılaştırması.
 - **İzin onay akışı:** Tekli/toplu izin talepleri yönetici onayına düşer; onay ekranında seçilerek onaylanır ya da reddedilir. Onaylanan izin puantaja işlenir; izin devri (önceki yıldan kalan günler) desteklenir.
+- **Güncellemeler:** Uygulama, GitHub’daki Ed25519 imzalı bildirimi denetler. Kullanıcı isterse yeni sürümü indirir, SHA-256 ile doğrular, sunucuyu kapatıp markalı splash/progress penceresiyle sessiz kurulumu çalıştırır ve yeni sürümü yeniden başlatır. Taşınabilir sürüm yalnız bildirilir.
+- **Yasal parametre setleri:** Vergi dilimleri, SGK tavanı, asgari ücret, damga vergisi ve kıdem tavanı gibi resmî sabitler etkin tarihli, imzalı JSON setleri hâlinde GitHub’dan alınır. Yeni setler uygulamaya bildirilir; yönetici önizleyip onaylar. Eski bordro satırları hangi setle hesaplandığını taşır ve kendiliğinden değişmez.
 - **Dönem değiştirme güvenliği:** Kaydedilmemiş puantaj, ay/yıl değiştirilirken doğru (eski) döneme kaydedilir; yeni dönemin üzerine yazılmaz.
 - **Gösterge panosu:** Dönemin çalışan/KPI özeti, iki bordro türünün toplamları, dönem kontrol listesi ve hızlı işlemler.
 - **İzin, kıdem/ihbar, bordro kilidi, yazdırma ve bordro pusulası.**
@@ -43,13 +45,17 @@ Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Perso
 |---|---|
 | ![İzinler](docs/screenshots/12-izinler.png) | ![İzin devri](docs/screenshots/13-izin-devri.png) |
 
+| Güncellemeler | Yasal Parametre Önizlemesi |
+|---|---|
+| ![Güncellemeler](docs/screenshots/14-guncellemeler.png) | ![Yasal parametre önizlemesi](docs/screenshots/15-yasal-set-onizleme.png) |
+
 > Ekran görüntülerindeki kişiler, tutarlar ve parametreler tamamen **örnek veridir**; `npm run gorsel` komutuyla üretilmiştir. Gerçek veri klasörünüzden alınmamıştır.
 
 ## Windows kurulumu (son kullanıcı)
 
 En kolay yol hazır kurulum paketidir. Node.js kurmanız veya komut çalıştırmanız gerekmez; Node 24 çalışma zamanı, bağımlılıklar ve PDF yazı tipleri pakete dahildir.
 
-1. [GitHub Releases](https://github.com/msdemir79/DMR-Personel/releases/latest) sayfasından **DMR-Personel-Setup-2.1.1.exe** dosyasını indirin.
+1. [GitHub Releases](https://github.com/msdemir79/DMR-Personel/releases/latest) sayfasından **DMR-Personel-Setup-2.2.0.exe** dosyasını indirin.
 2. Kurulum dosyasını çift tıklayıp sihirbazı izleyin. Yönetici (UAC) izni gerekmez; kurulum kullanıcı klasörüne yapılır.
 3. İsterseniz “Masaüstünde kısayol oluştur” ve “Windows açılışında arka planda başlat” seçeneklerini işaretleyin.
 4. Kurulum sonunda **DMR-Personel** açılır; tarayıcıda `http://localhost:1510` adresi gelir. Görev çubuğunun sağ tarafındaki sistem tepsisinde DMR-Personel simgesi görünür.
@@ -64,7 +70,7 @@ Sistem tepsisi simgesine sağ tıklayarak: **DMR-Personel'i Aç**, **Veri Klasö
 
 ### Taşınabilir ZIP
 
-Kurulum yapmadan denemek için aynı sürümün **DMR-Personel-Portable-2.1.1.zip** dosyasını indirip bir klasöre çıkarın ve `DMR-Personel.exe` dosyasını çalıştırın. Bu sürümde veritabanı uygulamanın yanındaki `data` klasöründe tutulur (`portable.flag`). ZIP içinde `PORTABLE-OKU.txt` dosyası vardır.
+Kurulum yapmadan denemek için aynı sürümün **DMR-Personel-Portable-2.2.0.zip** dosyasını indirip bir klasöre çıkarın ve `DMR-Personel.exe` dosyasını çalıştırın. Bu sürümde veritabanı uygulamanın yanındaki `data` klasöründe tutulur (`portable.flag`). ZIP içinde `PORTABLE-OKU.txt` dosyası vardır.
 
 ### Kurulum paketini kendiniz üretmek
 
@@ -76,6 +82,36 @@ winget install --id JRSoftware.InnoSetup -e   # yalnızca geliştirici makinesin
 ```
 
 Çıktılar `dist\DMR-Personel-Setup-<sürüm>.exe`, `dist\DMR-Personel-Portable-<sürüm>.zip` ve `dist\SHA256SUMS.txt` olur. `dist/` Git tarafından yoksayılır. Gerekenler: Node.js 22.13+, .NET Framework 4.x `csc.exe` ve Inno Setup 6. `-SkipTests`, `-SkipPortable`, `-SkipInstaller` seçenekleri kullanılabilir.
+
+## Güncelleme ve yasal parametreler
+
+### Uygulama güncellemesi
+
+Sunucu açılışta ve 6 saatte bir GitHub’daki `guncellemeler/app.json` bildirimini arka planda denetler; kontrol asla açılışı engellemez. Yeni sürüm varsa Genel Bakış ekranında ve **Güncellemeler** menüsünde rozetle bildirilir. Kullanıcı **Güncellemeleri İndir** dediğinde:
+
+1. Setup dosyası `%LOCALAPPDATA%\DMR-Personel\updates` klasörüne indirilir; ilerleme yüzdesi arayüzde gösterilir.
+2. Dosya boyutu ve SHA-256 özeti, imzalı bildirimdeki değerlerle karşılaştırılır. Uyuşmazsa dosya kurulmaz.
+3. **Kur ve Yeniden Başlat** onayından sonra güncelleyici geçici bir kopyadan açılır; eski sunucu ve tepsi uygulaması kapanır.
+4. Markalı güncelleme penceresi “Kuruluyor…” durumunu ve hareketli ilerleme çubuğunu gösterirken Inno Setup `/VERYSILENT` ile arka planda çalışır. Masaüstü kısayolu ve başlangıçta otomatik başlatma tercihleri korunur.
+5. Kurulum başarılıysa yeni sürüm başlatılır; değilse hata günlüğü gösterilir ve uygulama yeniden açılmaya çalışılır.
+
+- Uygulama güncellemesini yalnız sunucu bilgisayarındaki yönetici başlatabilir; yerel ağdaki diğer kullanıcılar sadece bildirimi görür. Güncelleme sırasında diğer oturumlar kısa süreli kesilebilir.
+- Güncelleme bildirimi Ed25519 ile imzalanır; açık anahtar `assets/guncelleme-acik-anahtar.pem` dosyasındadır. Yayınlarken imza özel anahtarınızı GitHub’a koymayın (aşağıya bakın).
+- Taşınabilir ZIP sürümü kendini değiştirmez; yeni sürüm bildirilir. Kurulu güncelleme sistemi **v2.2.0’dan itibaren** çalışır. v2.1.1 ve öncesindeki bir kurulumun v2.2.0’a geçişi bir kez Setup dosyasıyla yapılır.
+- Ayarlar ekranında güncelleme denetimi olmadığından “Şimdi Denetle” düğmesi **Güncellemeler** ekranındadır.
+
+### Yasal parametre setleri
+
+Yasal sabitler Ayarlar ekranındaki elle girilen değerlerden ayrıdır. Her set bir `gecerlilik_baslangic`–`gecerlilik_bitis` aralığı taşır ve şu anahtarları içerir: asgari ücret brüt, SGK tavanı, SGK/işsizlik oranları (işçi-işveren), gelir vergisi dilimleri ve oranları (beş dilimli tarifede 4. üst sınır ve 5. oran dâhil), damga vergisi oranı, kıdem tavanı; isteğe bağlı AGI, BES tavan oranı ve işveren SGK indirim puanı. Fazla mesai çarpanı, gün bazı, mazeret izni gibi şirket politikası ayarları bu setlere girmez.
+
+- **İlk kurulum:** Resmî bordro için yasal set yoksa Genel Bakış ve Bordro ekranında **Yasal Sabitleri GitHub’dan Al** yönlendirmesi çıkar. Güncellemeler ekranındaki “Şimdi Denetle” ile yayınlanmış setler listelenir.
+- **Önizleme ve onay:** Yönetici bir setin adını, kaynak bağlantısını, geçerlilik aralığını ve önceki sete göre değişen tüm değerleri görür. **Onayla ve Uygula** demeden hiçbir yasal değer değişmez. Normal kullanıcılar yalnızca “yeni set yayınlandı” bildirimini görür.
+- **Etkin tarih:** Örneğin Temmuz 2026 bordrosu, `2026-07-01` ile başlayan seti kullanır; Ocak–Haziran bordrosu önceki sette kalır. Her bordro satırında kullanılan `mevzuat_kodu` saklanır. Kilitli bordro yeniden hesaplanmaz; yeni set sonradan geldiyse açık bordro dönemleri için önizleme sonrası “Maaş Hesapla” ile yeniden hesaplama yapılmalıdır.
+- **Yeni set bildirimi:** Yeni bir yasal JSON GitHub’a eklendiğinde uygulama bir sonraki denetimde bunu uygulama güncellemesi gibi bildirir; set yönetici onayından sonra etkinleşir. Pasifleşen eski setler listede kalır.
+- **Yayınlama:** `mevzuat/setler/` altına gerçek resmî değerleri içeren JSON dosyasını ekleyin, `mevzuat/ORNEK-set.json` şablonunu kullanın ve `node tools\mevzuat-yayinla.mjs` ile imzalı `mevzuat/index.json` dosyasını üretin. Ayrıntılar [mevzuat/README.md](mevzuat/README.md) içindedir.
+- **2026 setleri:** Depoda `2026-1` (Ocak–Haziran) ve `2026-2` (Temmuz–Aralık) resmî değerleriyle hazırlanmıştır; kaynak bağlantıları set dosyalarındadır. 2026 gelir vergisi tarifesi beş dilimlidir (%15, %20, %27, %35, %40; son sınır 5.300.000 TL). İşveren SGK indirim puanı sektöre/teşvik şartına göre değiştiği için setlerde yoktur; uyguladıktan sonra **Ayarlar → İşveren SGK payı indirimi** alanını işletmenize göre kontrol edin (imalat 5, imalat dışı uygun özel sektör 2, uygun değilse 0). Resmî değerleri yayına almadan önce mali müşavirinizle doğrulamanız önerilir.
+- **Yayın anahtarı:** Manifest imzası için Ed25519 özel anahtarı `%USERPROFILE%\.dmr-personel\guncelleme-imzalama-anahtari.pem` konumundadır; Git deposuna eklenmez. Bu dosyayı güvenli biçimde yedekleyin. Başka bir yol için `DMR_IMZA_ANAHTARI` kullanılabilir. Uygulama bildirimleri `tools/guncelleme-hazirla.mjs` ile imzalanır.
+- **Uygulama sürümü bildirimi:** Bir release hazırlanırken `dist\DMR-Personel-Setup-<sürüm>.exe` üretildikten sonra `node tools\guncelleme-hazirla.mjs` komutu `guncellemeler/app.json` dosyasını boyut, SHA-256, sürüm notları ve imzayla günceller. Bu dosya GitHub’a gönderildikten sonra Setup dosyası da aynı sürüm etiketiyle Releases’a yüklenmelidir.
 
 ## Geliştirici kurulumu
 
@@ -104,6 +140,10 @@ Sunucu varsayılan olarak `http://localhost:1510` adresini dinler. Windows'ta `s
 | `DMR_HOST` | `0.0.0.0` | Sunucunun dinleyeceği adres (`127.0.0.1` yalnız bu bilgisayar için) |
 | `DMR_DATA_DIR` | `./data` | `dmr.db` veritabanının tutulduğu klasör |
 | `DMR_COOKIE_SECURE` | tanımsız | HTTPS arkasında `1` yapıldığında oturum çerezine `Secure` eklenir |
+| `DMR_GUNCELLEME_URL` | GitHub `main` ham adresi | Güncelleme ve mevzuat bildirimlerinin taban URL’si (test/geliştirme) |
+| `DMR_OTOMATIK_GUNCELLEME` | `1` | `0` yapılırsa yalnız elle denetim yapılır |
+| `DMR_GUNCELLEME_KAPALI` | tanımsız | `1` yapılırsa güncelleme/mevzuat özelliği tamamen kapanır |
+| `DMR_IMZA_ACIK_ANAHTARI` | gömülü açık anahtar | Test/geliştirme için farklı Ed25519 açık anahtar dosyası |
 
 Uygulama `0.0.0.0` üzerinde dinler; varsayılan olarak düz HTTP kullanır. Güvenilmeyen ağlara açılacaksa HTTPS sonlandıran bir ters vekil (reverse proxy) arkasına alınmalıdır.
 
@@ -118,6 +158,7 @@ Uygulama `0.0.0.0` üzerinde dinler; varsayılan olarak düz HTTP kullanır. Gü
 | **İzinler** | Yıllık izin bakiyesi (standart + devir + ek hak), bekleyen günler, izin kayıtları; tekli/toplu izin talebi; izin devri; CSV/Excel |
 | **İzin Onayları** | Yöneticinin bekleyen talepleri inceleme, seçili talepleri toplu onaylama/reddetme ekranı (yalnız yönetici) |
 | **Bordro** | Resmî/gayrı resmî profil seçimi, hesaplama, özet kartları, kilit açma/kapatma, ek ödeme-kesinti-avans, pusula yazdırma; CSV/Excel/PDF |
+| **Güncellemeler** | Uygulama sürümünü denetleme, ilerlemeli indirme, SHA-256 doğrulama, onaylı kurulum; yasal parametre setlerini listeleme, önizleme ve uygulama |
 | **Kıdem / İhbar** | Seçilen tarihe göre kıdem ve ihbar tazminatı tahmini |
 | **Ayarlar** | Firma/şube bilgileri, resmî bordro parametreleri, departmanlar, meslekler, kullanıcılar (yönetici) |
 
@@ -202,8 +243,11 @@ npm run test:rapor       # CSV / Excel / PDF çıktı doğrulaması
 npm run test:reconcile   # şablon karşılaştırması
 npm run test:e2e         # uçtan uca API testleri — taze geçici veritabanı
 npm run test:ui          # Chrome/Edge ile arayüz duman testi — taze geçici veritabanı
+npm run test:guncelleme  # imza, manifest ve set doğrulama birim testleri
+npm run test:guncelleme-e2e # sahte imzalı GitHub sunucusuyla güncelleme/mevzuat API testi
+npm run test:guncelleme-ui  # Güncellemeler ekranı tarayıcı testi
 npm run test:all         # birim + rapor + şablon + uçtan uca
-npm run gorsel           # UI testi + docs/screenshots görsellerini yeniden üretir
+npm run gorsel           # UI + güncelleme UI testleri ve docs/screenshots görselleri
 ```
 
 - E2E testleri gerçek veri klasörünüze **dokunmaz**; geçici klasörde sunucu başlatıp siler.
@@ -218,12 +262,18 @@ db/index.js               SQLite bağlantısı, ayarlar, şema migrasyonu
 db/schema.sql             Tablolar
 lib/payroll.js            Resmî/gayrı resmî bordro, kıdem/ihbar
 lib/rapor.js              CSV, Excel (ExcelJS) ve PDF (PDFKit) rapor üreticileri
+lib/guncelleme.js         İmza doğrulama, semver ve manifest/şema kontrolleri
+lib/mevzuat.js            Etkin tarihli yasal set seçimi ve parametre doğrulama
 assets/fonts/             PDF gömülü DejaVu Sans yazı tipleri ve lisansı
+assets/guncelleme-acik-anahtar.pem  Güncelleme/mevzuat imza açık anahtarı
+guncellemeler/            İmzalı uygulama güncelleme bildirimi ve sürüm notları
+mevzuat/                  Yasal parametre setleri, imzalı dizin ve yayınlama notları
+tools/                    Mevzuat/güncelleme yayınlama ve imzalama betikleri
 public/index.html         Uygulama iskeleti
 public/app.js             Arayüz mantığı (vanilla JS)
 public/styles.css         Tema ve mobil uyum
 public/favicon.svg        Uygulama ikonu
-installer/                Windows kurulum dosyası, tepsi başlatıcısı ve derleme betiği
+installer/                Windows kurulum dosyası, tepsi başlatıcısı, güncelleme penceresi ve derleme betiği
 assets/licenses/          Node.js lisans metni
 test/                     Birim, E2E, şablon ve UI testleri
 docs/screenshots/         README ekran görüntüleri
@@ -231,6 +281,8 @@ data/.gitkeep             Veri klasörü yer tutucusu (gerçek DB Git dışında
 ```
 
 ## Sürüm
+
+**v2.2.0** — İmzalı güncelleme denetimi, kullanıcı onaylı indirme/kurulum, markalı splash + ilerleme çubuğu, etkin tarihli yasal parametre setleri, GitHub’dan ilk kurulumda yasal sabit alma ve yeni set bildirimleri.
 
 **v2.1.1** — Windows kurulum paketi (Inno Setup), sistem tepsisi başlatıcısı ve taşınabilir ZIP; Node.js çalışma zamanı pakete dahil.
 

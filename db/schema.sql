@@ -203,8 +203,30 @@ CREATE TABLE IF NOT EXISTS bordro (
   isveren_maliyet REAL DEFAULT 0,
   kilitli INTEGER DEFAULT 0,
   hesap_tarihi TEXT DEFAULT '',
+  mevzuat_kodu TEXT DEFAULT '',
   UNIQUE(personel_id, yil, ay, profil)
 );
 CREATE INDEX IF NOT EXISTS ix_bordro_donem ON bordro(yil, ay, profil);
 
-PRAGMA user_version = 3;
+-- GitHub'dan alınan, etkin tarih aralığı olan yasal parametre setleri.
+CREATE TABLE IF NOT EXISTS mevzuat_setleri (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kod TEXT NOT NULL UNIQUE,
+  ad TEXT NOT NULL,
+  gecerlilik_baslangic TEXT NOT NULL,
+  gecerlilik_bitis TEXT NOT NULL,
+  yayim_tarihi TEXT DEFAULT '',
+  kaynak TEXT DEFAULT '',
+  kaynak_url TEXT DEFAULT '',
+  aciklama TEXT DEFAULT '',
+  parametreler TEXT NOT NULL,
+  sha256 TEXT DEFAULT '',
+  uzak_url TEXT DEFAULT '',
+  aktif INTEGER DEFAULT 1,
+  uygulayan_id INTEGER,
+  uygulama_tarihi TEXT DEFAULT '',
+  olusturma_tarihi TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_mevzuat_donem ON mevzuat_setleri(aktif, gecerlilik_baslangic, gecerlilik_bitis);
+
+PRAGMA user_version = 4;

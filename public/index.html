@@ -43,7 +43,7 @@
     </label>
     <button type="submit" class="btn birincil genisButon" id="btnGiris">Giriş yap</button>
     <div id="loginHata" class="formHata" role="alert"></div>
-    <small class="loginDip">Yerel ağ · SQLite · v2.1.1</small>
+    <small class="loginDip">Yerel ağ · SQLite · v2.2.0</small>
   </form>
 </div>
 
@@ -63,6 +63,7 @@
       <button type="button" class="navItem" data-view="bordro"><svg class="ico"><use href="#ico-wallet"/></svg>Bordro</button>
       <span class="menuBaslik ikinci">YÖNETİM</span>
       <button type="button" class="navItem" data-view="onay" id="navOnay" hidden><svg class="ico"><use href="#ico-check"/></svg>İzin Onayları <span class="navRozet" id="onayRozet" hidden>0</span></button>
+      <button type="button" class="navItem" data-view="guncelleme" id="navGuncelleme" hidden><svg class="ico"><use href="#ico-refresh"/></svg>Güncellemeler <span class="navRozet" id="guncellemeRozet" hidden>!</span></button>
       <button type="button" class="navItem" data-view="kidem"><svg class="ico"><use href="#ico-award"/></svg>Kıdem / İhbar</button>
       <button type="button" class="navItem" data-view="ayar"><svg class="ico"><use href="#ico-sliders"/></svg>Ayarlar</button>
     </nav>
@@ -114,6 +115,7 @@
             <button type="button" class="btn birincil" data-maas-hesapla><svg class="ico"><use href="#ico-coins"/></svg>Maaş Hesapla</button>
           </div>
         </div>
+        <div id="dashGuncelleme" hidden></div>
         <div id="dashKpi" class="kpiGrid"></div>
         <div class="ikiKolon">
           <div id="dashProfilKartlari" class="profilKartlari"></div>
@@ -280,6 +282,25 @@
         </div>
       </section>
 
+      <!-- GÜNCELLEMELER -->
+      <section id="viewGuncelleme" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>Güncellemeler</h2>
+            <p>Uygulama sürümünü denetleyin, onayınızla kurun ve yasal bordro parametrelerini GitHub’dan alın.</p>
+          </div>
+          <div class="baslikEylem">
+            <button type="button" class="btn" id="btnGuncellemeDenetle"><svg class="ico"><use href="#ico-refresh"/></svg>Şimdi Denetle</button>
+          </div>
+        </div>
+        <div id="guncellemeOzet" class="miniOzet"></div>
+        <div class="guncellemeGrid">
+          <div class="kart" id="guncellemeUygulamaKart"></div>
+          <div class="kart" id="guncellemeMevzuatKart"></div>
+        </div>
+        <div class="kart" id="guncellemeYerelKart"></div>
+      </section>
+
       <!-- AYARLAR -->
       <section id="viewAyar" class="view" hidden>
         <div class="bolumBaslik">
@@ -297,6 +318,7 @@
 
         <div class="kart">
           <div class="kartBaslik"><h3>Resmî Bordro Parametreleri</h3><span class="minik">Yıldız (*) işaretli alanlar resmî bordro için zorunludur.</span></div>
+          <div id="ayarMevzuatNotu" class="bilgiKutu" hidden></div>
           <div id="ayarFormu" class="ayarGrid"></div>
         </div>
 

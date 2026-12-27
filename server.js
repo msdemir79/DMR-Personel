@@ -1,18 +1,32 @@
 import express from 'express';
 import path from 'node:path';
+import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
+import { spawn } from 'node:child_process';
 import { openDb, verifyPassword, hashPassword, ayarlar, AYAR_SIRASI, AYAR_GRUPLARI, AYAR_ETIKETLERI } from './db/index.js';
 import { hesapla, gunOzeti, eksikAyarlar, ayarHatalari, kidemIhbar, IZIN_KODLARI, IZIN_TUR_KODU, PROFILLER, ZORUNLU_AYARLAR } from './lib/payroll.js';
 import { raporCsv, raporXlsx, raporPdf } from './lib/rapor.js';
+import { etkinAyarlar, etkinAyarlarTarih, mevzuatSetiOzet, mevzuatParametreHatalari, mevzuatAyarBirlestir } from './lib/mevzuat.js';
+import { VARSAYILAN_GUNCELLEME_TEMEL_URL, urlBirlestir, imzaDogrula, semverKarsilastir,
+  uygulamaManifestiDogrula, mevzuatIndexDogrula, mevzuatSetiDogrula } from './lib/guncelleme.js';
 
 const DATA_YOLU = process.env.DMR_DATA_DIR || path.join(import.meta.dirname, 'data');
 const db = openDb(DATA_YOLU);
+const PAKET_BILGISI = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'package.json'), 'utf8'));
+const UYGULAMA_SURUMU = PAKET_BILGISI.version;
 const app = express();
 const oturumlar = new Map(); // token -> { id, ad, kullanici_adi, yetki, sonErisim }
 const PORT = process.env.PORT || 1510;
 const HOST = process.env.DMR_HOST || '0.0.0.0';
 const OTURUM_SURESI_MS = 12 * 60 * 60 * 1000; // 12 saat hareketsizlik
 const COOKIE_SECURE = process.env.DMR_COOKIE_SECURE === '1';
+const GUNCELLEME_AKTIF = process.env.DMR_GUNCELLEME_KAPALI !== '1';
+const GUNCELLEME_TEMEL_URL = (process.env.DMR_GUNCELLEME_URL || VARSAYILAN_GUNCELLEME_TEMEL_URL).replace(/\/+$/, '') + '/';
+const MEVZUAT_TEMEL_URL = GUNCELLEME_TEMEL_URL + 'mevzuat/';
+const GUNCELLEME_KOK = process.env.DMR_GUNCELLEME_KOK || path.dirname(DATA_YOLU);
+const GUNCELLEME_KLASOR = path.join(GUNCELLEME_KOK, 'updates');
+const GUNCELLEME_FLAG = path.join(GUNCELLEME_KOK, 'update.flag');
 const simdiIso = () => new Date().toISOString();
 const bugunIso = () => simdiIso().slice(0, 10);
 const gecerliTarih = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(new Date(t).getTime()) ? t : '');
@@ -21,6 +35,194 @@ const paraYaz = (n) => (Number(n) || 0).toLocaleString('tr-TR', { minimumFractio
 function ucretGecmisiEkle(personelId, { net, brut, tarih, kaynak, aciklama = '' }) {
   db.prepare(`insert into ucret_gecmisi (personel_id, gecerlilik_tarihi, net_maas, brut_maas, kaynak, aciklama, olusturma_tarihi)
     values (?,?,?,?,?,?,?)`).run(personelId, gecerliTarih(tarih) || bugunIso(), Number(net) || 0, Number(brut) || 0, kaynak || '', aciklama || '', simdiIso());
+}
+
+/* ---------- güncelleme ve yasal parametreler ---------- */
+const GUNCELLEME = {
+  kontrolZamani: 0,
+  kontrolEdiliyor: false,
+  hata: '',
+  uygulama: null,
+  mevzuat: null,
+  indirme: { durum: 'bos', surum: '', yuzde: 0, indirilen: 0, toplam: 0, hata: '', dosya: '' },
+};
+let guncellemeDenetimSozu = null;
+let guncellemeIndirmeSozu = null;
+let guncellemeBaslatiliyor = false;
+let acikAnahtarOnbellek = '';
+
+function acikAnahtar() {
+  if (!acikAnahtarOnbellek) {
+    const yol = process.env.DMR_IMZA_ACIK_ANAHTARI || path.join(import.meta.dirname, 'assets', 'guncelleme-acik-anahtar.pem');
+    acikAnahtarOnbellek = fs.readFileSync(yol, 'utf8');
+  }
+  return acikAnahtarOnbellek;
+}
+
+function imzaKontrolEt(veri, tur) {
+  if (!veri || typeof veri !== 'object' || typeof veri.imza !== 'string' || veri.imza_algo !== 'ed25519') {
+    throw new Error(`${tur} imzası eksik veya biçimi geçersiz.`);
+  }
+  if (!imzaDogrula(veri, veri.imza, acikAnahtar())) throw new Error(`${tur} dijital imzası doğrulanamadı.`);
+}
+
+async function uzakJsonGetir(url) {
+  const yanit = await fetch(url, {
+    headers: { 'Cache-Control': 'no-cache', 'User-Agent': `DMR-Personel/${UYGULAMA_SURUMU}` },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!yanit.ok) throw new Error(`HTTP ${yanit.status}: ${url}`);
+  try { return await yanit.json(); } catch { throw new Error(`Geçersiz JSON: ${url}`); }
+}
+
+function mevzuatYerelOzetleri() {
+  return db.prepare('select * from mevzuat_setleri order by gecerlilik_baslangic desc, id desc').all().map(mevzuatSetiOzet);
+}
+
+function mevzuatYeniSetler(setler) {
+  const yerel = new Map(db.prepare('select kod, sha256 from mevzuat_setleri').all().map((r) => [r.kod, r.sha256 || '']));
+  return (setler || []).filter((s) => {
+    const eskiSha = yerel.get(s.kod);
+    return eskiSha === undefined || eskiSha !== (s.sha256 || '');
+  }).map((s) => ({
+    kod: s.kod, ad: s.ad, gecerlilik_baslangic: s.gecerlilik_baslangic,
+    gecerlilik_bitis: s.gecerlilik_bitis, sha256: s.sha256, boyut: s.boyut, dosya: s.dosya,
+  }));
+}
+
+function mevzuatUzakDurumuYenile() {
+  if (GUNCELLEME.mevzuat) GUNCELLEME.mevzuat.yeniSetler = mevzuatYeniSetler(GUNCELLEME.mevzuat.setler || []);
+}
+
+function guncellemeDurumCevabi() {
+  const u = GUNCELLEME.uygulama;
+  const guncellemeVar = !!u && semverKarsilastir(u.surum, UYGULAMA_SURUMU) > 0;
+  return {
+    aktif: GUNCELLEME_AKTIF,
+    mevcutSurum: UYGULAMA_SURUMU,
+    sonKontrol: GUNCELLEME.kontrolZamani ? new Date(GUNCELLEME.kontrolZamani).toISOString() : '',
+    kontrolEdiliyor: GUNCELLEME.kontrolEdiliyor,
+    hata: GUNCELLEME.hata,
+    uygulama: u ? {
+      surum: u.surum, guncellemeVar, yayin_tarihi: u.yayin_tarihi, notlar: u.notlar || '',
+      dosya: u.dosya, boyut: u.boyut, sha256: u.sha256, asgari_surum: u.asgari_surum || '',
+    } : null,
+    indirme: GUNCELLEME.indirme,
+    mevzuat: GUNCELLEME.mevzuat,
+    yerelMevzuat: mevzuatYerelOzetleri(),
+    guncellemeYolu: process.env.DMR_GUNCELLEME_URL || 'GitHub',
+  };
+}
+
+async function guncellemeDenetle() {
+  if (!GUNCELLEME_AKTIF) return guncellemeDurumCevabi();
+  if (guncellemeDenetimSozu) return guncellemeDenetimSozu;
+  guncellemeDenetimSozu = (async () => {
+    GUNCELLEME.kontrolEdiliyor = true;
+    const hatalar = [];
+    const [uygSonuc, mevzuatSonuc] = await Promise.allSettled([
+      uzakJsonGetir(GUNCELLEME_TEMEL_URL + 'guncellemeler/app.json').then((m) => {
+        imzaKontrolEt(m, 'Uygulama güncelleme bildirimi');
+        const h = uygulamaManifestiDogrula(m);
+        if (h.length) throw new Error('Uygulama güncelleme bildirimi geçersiz: ' + h.join(' '));
+        GUNCELLEME.uygulama = m;
+      }),
+      uzakJsonGetir(MEVZUAT_TEMEL_URL + 'index.json').then((idx) => {
+        imzaKontrolEt(idx, 'Yasal parametre dizini');
+        const h = mevzuatIndexDogrula(idx);
+        if (h.length) throw new Error('Yasal parametre dizini geçersiz: ' + h.join(' '));
+        GUNCELLEME.mevzuat = {
+          guncellenme_tarihi: idx.guncellenme_tarihi || '',
+          sonuc: idx.sonuc || '',
+          setler: idx.setler || [],
+          yeniSetler: mevzuatYeniSetler(idx.setler || []),
+        };
+      }),
+    ]);
+    if (uygSonuc.status === 'rejected') hatalar.push('Uygulama: ' + uygSonuc.reason.message);
+    if (mevzuatSonuc.status === 'rejected') hatalar.push('Yasal parametreler: ' + mevzuatSonuc.reason.message);
+    GUNCELLEME.hata = hatalar.join(' · ');
+    GUNCELLEME.kontrolZamani = Date.now();
+    if (GUNCELLEME.uygulama && GUNCELLEME.indirme.durum === 'hazir' && GUNCELLEME.indirme.surum !== GUNCELLEME.uygulama.surum) {
+      GUNCELLEME.indirme = { durum: 'bos', surum: '', yuzde: 0, indirilen: 0, toplam: 0, hata: '', dosya: '' };
+    }
+    GUNCELLEME.kontrolEdiliyor = false;
+    guncellemeDenetimSozu = null;
+    return guncellemeDurumCevabi();
+  })().catch((e) => {
+    GUNCELLEME.kontrolEdiliyor = false;
+    GUNCELLEME.hata = e.message;
+    guncellemeDenetimSozu = null;
+    return guncellemeDurumCevabi();
+  });
+  return guncellemeDenetimSozu;
+}
+
+async function uygulamaGuncellemesiniIndir() {
+  if (!GUNCELLEME_AKTIF) throw new Error('Güncelleme denetimi bu kurulumda kapalı.');
+  if (guncellemeIndirmeSozu) return guncellemeIndirmeSozu;
+  const u = GUNCELLEME.uygulama;
+  if (!u || semverKarsilastir(u.surum, UYGULAMA_SURUMU) <= 0) throw new Error('İndirilecek yeni bir uygulama sürümü yok.');
+  if (GUNCELLEME.indirme.durum === 'hazir' && GUNCELLEME.indirme.surum === u.surum && GUNCELLEME.indirme.dosya && fs.existsSync(GUNCELLEME.indirme.dosya)) return GUNCELLEME.indirme;
+  guncellemeIndirmeSozu = (async () => {
+    fs.mkdirSync(GUNCELLEME_KLASOR, { recursive: true });
+    const surumGuvenli = String(u.surum).replace(/[^0-9A-Za-z._-]/g, '');
+    const hedef = path.join(GUNCELLEME_KLASOR, `DMR-Personel-Setup-${surumGuvenli}.exe`);
+    const parca = hedef + '.part';
+    GUNCELLEME.indirme = { durum: 'indiriliyor', surum: u.surum, yuzde: 0, indirilen: 0, toplam: Number(u.boyut) || 0, hata: '', dosya: '' };
+    let dosya;
+    try {
+      const yanit = await fetch(u.dosya, { headers: { 'User-Agent': `DMR-Personel/${UYGULAMA_SURUMU}` }, signal: AbortSignal.timeout(180000) });
+      if (!yanit.ok || !yanit.body) throw new Error(`İndirme başarısız: HTTP ${yanit.status}`);
+      const toplam = Number(yanit.headers.get('content-length')) || Number(u.boyut) || 0;
+      GUNCELLEME.indirme.toplam = toplam;
+      dosya = await fs.promises.open(parca, 'w');
+      const ozet = crypto.createHash('sha256');
+      let indirilen = 0;
+      for await (const parcaVeri of Readable.fromWeb(yanit.body)) {
+        const b = Buffer.isBuffer(parcaVeri) ? parcaVeri : Buffer.from(parcaVeri);
+        ozet.update(b); await dosya.write(b); indirilen += b.length;
+        GUNCELLEME.indirme.indirilen = indirilen;
+        GUNCELLEME.indirme.yuzde = toplam ? Math.min(99, Math.round((indirilen / toplam) * 100)) : 0;
+      }
+      await dosya.close(); dosya = null;
+      if (indirilen !== Number(u.boyut)) throw new Error(`Dosya boyutu beklenenle uyuşmuyor (${indirilen} / ${u.boyut}).`);
+      if (ozet.digest('hex') !== String(u.sha256).toLowerCase()) throw new Error('İndirilen dosyanın SHA-256 özeti doğrulanamadı.');
+      try { await fs.promises.rm(hedef, { force: true }); } catch { }
+      await fs.promises.rename(parca, hedef);
+      GUNCELLEME.indirme = { durum: 'hazir', surum: u.surum, yuzde: 100, indirilen, toplam: indirilen, hata: '', dosya: hedef };
+      return GUNCELLEME.indirme;
+    } catch (e) {
+      try { if (dosya) await dosya.close(); } catch { }
+      try { await fs.promises.rm(parca, { force: true }); } catch { }
+      GUNCELLEME.indirme = { durum: 'hata', surum: u.surum, yuzde: 0, indirilen: 0, toplam: 0, hata: e.message, dosya: '' };
+      throw e;
+    } finally { guncellemeIndirmeSozu = null; }
+  })();
+  return guncellemeIndirmeSozu;
+}
+
+async function uzakMevzuatSetiIndir(entry) {
+  const url = urlBirlestir(MEVZUAT_TEMEL_URL, entry.dosya);
+  const yanit = await fetch(url, { headers: { 'Cache-Control': 'no-cache', 'User-Agent': `DMR-Personel/${UYGULAMA_SURUMU}` }, signal: AbortSignal.timeout(20000) });
+  if (!yanit.ok) throw new Error(`Yasal set indirilemedi: HTTP ${yanit.status}`);
+  const buf = Buffer.from(await yanit.arrayBuffer());
+  if (buf.length !== entry.boyut) throw new Error('Yasal set dosya boyutu dizinle uyuşmuyor.');
+  const sha = crypto.createHash('sha256').update(buf).digest('hex');
+  if (sha !== String(entry.sha256).toLowerCase()) throw new Error('Yasal set SHA-256 doğrulaması başarısız.');
+  let set;
+  try { set = JSON.parse(buf.toString('utf8')); } catch { throw new Error('Yasal set dosyası geçerli JSON değil.'); }
+  const hatalar = mevzuatSetiDogrula(set, entry.kod);
+  if (hatalar.length) throw new Error('Yasal set geçersiz: ' + hatalar.join(' '));
+  if (set.gecerlilik_baslangic !== entry.gecerlilik_baslangic || set.gecerlilik_bitis !== entry.gecerlilik_bitis) throw new Error('Yasal set tarihleri dizin kaydıyla uyuşmuyor.');
+  const ph = mevzuatParametreHatalari(set.parametreler);
+  if (ph.length) throw new Error('Yasal parametreler geçersiz: ' + ph.join(' '));
+  return { set, url, sha256: sha };
+}
+
+function yerelIstek(req) {
+  const ip = String(req.ip || req.socket?.remoteAddress || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1' || ip === '::ffff:::1';
 }
 
 app.disable('x-powered-by');
@@ -147,6 +349,8 @@ app.get('/api/bootstrap', (req, res) => {
     zorunluAyarlar: ZORUNLU_AYARLAR,
     eksikAyarlar: eksikAyarlar(ayar),
     admin: req.kullanici.yetki === 'admin',
+    surum: UYGULAMA_SURUMU,
+    guncellemeAktif: GUNCELLEME_AKTIF,
   });
 });
 
@@ -388,7 +592,7 @@ app.get('/api/bordro', (req, res) => {
 app.post('/api/maas-hesapla', (req, res) => {
   const { yil, ay, sube_id = 0 } = req.body;
   const profil = req.body.profil === 'resmi' ? 'resmi' : 'net';
-  const ayar = ayarlar(db);
+  const { ayar, set: mevzuatSeti } = etkinAyarlar(db, yil, ay);
   if (profil === 'resmi') {
     const eksik = eksikAyarlar(ayar);
     if (eksik.length) return res.status(400).json({ hata: 'Ayarlar eksik, resmî bordro hesaplanamaz: ' + eksik.map((k) => AYAR_ETIKETLERI[k] || k).join(', ') });
@@ -411,7 +615,7 @@ app.post('/api/maas-hesapla', (req, res) => {
     'kesinti_toplam', 'avans_toplam', 'sgk_isci', 'issizlik', 'gelir_vergisi', 'damga_vergisi', 'bes_tutari', 'agi_tutari',
     'net_odenecek', 'elden_odenecek', 'banka_odenecek', 'brut_sgk_matrahi', 'prim_gun',
     'gv_matrahi', 'asgari_gv_matrahi', 'gelir_vergisi_istisnasi', 'damga_vergisi_istisnasi',
-    'isveren_sgk', 'isveren_issizlik', 'isveren_maliyet', 'kilitli', 'hesap_tarihi'];
+    'isveren_sgk', 'isveren_issizlik', 'isveren_maliyet', 'kilitli', 'hesap_tarihi', 'mevzuat_kodu'];
   const ins = db.prepare(`insert into bordro (personel_id,yil,ay,profil,${BORDRO_ALAN.join(',')})
     values (${Array(4 + BORDRO_ALAN.length).fill('?').join(',')})
     on conflict(personel_id,yil,ay,profil) do update set ${BORDRO_ALAN.map((c) => c + '=excluded.' + c).join(',')}`);
@@ -431,12 +635,12 @@ app.post('/api/maas-hesapla', (req, res) => {
         kumuletifOnceki: profil === 'resmi' ? kumB.get(p.id, yil, ay).t : 0,
         kumuletifAsgariOnceki: profil === 'resmi' ? kumA.get(p.id, yil, ay).t : 0,
       });
-      up({ ...s, personel_id: p.id, yil, ay, kilitli: 0, hesap_tarihi: new Date().toISOString() });
+      up({ ...s, personel_id: p.id, yil, ay, kilitli: 0, hesap_tarihi: new Date().toISOString(), mevzuat_kodu: profil === 'resmi' ? (mevzuatSeti?.kod || '') : '' });
       adet++;
     }
     db.exec('commit');
   } catch (e) { db.exec('rollback'); return res.status(400).json({ hata: e.message }); }
-  res.json({ adet, kilitliAtlanan, toplam: personeller.length });
+  res.json({ adet, kilitliAtlanan, toplam: personeller.length, mevzuatKodu: profil === 'resmi' ? (mevzuatSeti?.kod || '') : '' });
 });
 
 app.post('/api/bordro/kilit', (req, res) => {
@@ -448,7 +652,6 @@ app.post('/api/bordro/kilit', (req, res) => {
 app.get('/api/kidem', (req, res) => {
   const sube = Number(req.query.sube_id) || 0;
   const durum = req.query.durum || 'calisan';
-  const ayar = ayarlar(db);
   const durumFiltre = durum === 'calisan' || durum === 'ayrilan' ? ' and p.durum=?' : '';
   const args = [sube, sube, ...(durumFiltre ? [durum] : [])];
   const rows = db.prepare(`select p.*, d.adi departman_adi, d.kod departman_kod from personel p left join departman d on d.id=p.departman_id
@@ -456,8 +659,13 @@ app.get('/api/kidem', (req, res) => {
   const varsayilan = req.query.tarih || new Date().toISOString().slice(0, 10);
   // Referans kişiye bağlıdır: ayrılanın kıdemi çıkış tarihinde durur; filtre ("tumu") bunu değiştirmez.
   const referans = (p) => (p.durum === 'ayrilan' && p.cikis_tarihi) ? p.cikis_tarihi : varsayilan;
-  const hesap = rows.map((p) => ({ personel: p, ...kidemIhbar({ personel: p, ayar, referansTarihi: referans(p) }) }));
-  res.json({ satirlar: hesap, tavan: Number(ayar.kidem_tavan) || 0, tarih: varsayilan });
+  const hesap = rows.map((p) => {
+    const ref = referans(p);
+    const { ayar: ayarEtkin } = etkinAyarlarTarih(db, ref);
+    return { personel: p, ...kidemIhbar({ personel: p, ayar: ayarEtkin, referansTarihi: ref }) };
+  });
+  const varsayilanAyar = etkinAyarlarTarih(db, varsayilan).ayar;
+  res.json({ satirlar: hesap, tavan: Number(varsayilanAyar.kidem_tavan) || 0, tarih: varsayilan });
 });
 
 app.put('/api/ayar', sadeceAdmin, (req, res) => {
@@ -853,6 +1061,135 @@ app.get('/api/rapor/izin', async (req, res) => {
     await raporGonder(res, fmt, `DMR-Personel-Izin-${d.yil}-${pad2(d.ay)}`, rapor);
   } catch (e) { console.error('İzin raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
 });
+
+/* ---------- güncelleme uçları ---------- */
+app.get('/api/guncelleme/durum', async (req, res) => {
+  if (GUNCELLEME_AKTIF && !GUNCELLEME.kontrolZamani && !GUNCELLEME.kontrolEdiliyor) {
+    try { await guncellemeDenetle(); } catch { }
+  }
+  res.json(guncellemeDurumCevabi());
+});
+
+app.post('/api/guncelleme/denetle', async (req, res) => {
+  if (GUNCELLEME_AKTIF) { try { await guncellemeDenetle(); } catch { } }
+  res.json(guncellemeDurumCevabi());
+});
+
+app.post('/api/guncelleme/uygulama/indir', sadeceAdmin, async (req, res) => {
+  try {
+    const indirme = await uygulamaGuncellemesiniIndir();
+    res.json({ ok: true, indirme, durum: guncellemeDurumCevabi() });
+  } catch (e) { res.status(400).json({ hata: e.message, durum: guncellemeDurumCevabi() }); }
+});
+
+app.post('/api/guncelleme/uygulama/kur', sadeceAdmin, (req, res) => {
+  if (!GUNCELLEME_AKTIF) return res.status(400).json({ hata: 'Güncelleme denetimi bu kurulumda kapalı.' });
+  if (!yerelIstek(req)) return res.status(403).json({ hata: 'Uygulama güncellemesi yalnız sunucu bilgisayarından başlatılabilir.' });
+  if (guncellemeBaslatiliyor) return res.status(409).json({ hata: 'Güncelleme zaten başlatılıyor.' });
+  const u = GUNCELLEME.uygulama, i = GUNCELLEME.indirme;
+  if (!u || semverKarsilastir(u.surum, UYGULAMA_SURUMU) <= 0) return res.status(400).json({ hata: 'Kurulacak yeni bir sürüm yok.' });
+  if (i.durum !== 'hazir' || i.surum !== u.surum || !i.dosya || !fs.existsSync(i.dosya)) return res.status(400).json({ hata: 'Güncelleme dosyası indirilmedi veya hazır değil.' });
+  try {
+    const buf = fs.readFileSync(i.dosya);
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    if (buf.length !== Number(u.boyut) || sha !== String(u.sha256).toLowerCase()) return res.status(400).json({ hata: 'İndirilmiş güncelleme dosyası doğrulanamadı; yeniden indirin.' });
+  } catch (e) { return res.status(400).json({ hata: 'Güncelleme dosyası okunamadı: ' + e.message }); }
+  const launcher = path.join(import.meta.dirname, 'DMR-Personel.exe');
+  if (!fs.existsSync(launcher)) return res.status(400).json({ hata: 'Bu geliştirme kopyasında otomatik güncelleme başlatıcısı bulunmuyor.' });
+  try {
+    fs.writeFileSync(GUNCELLEME_FLAG, JSON.stringify({ surum: u.surum, dosya: i.dosya, zaman: simdiIso() }), 'utf8');
+    guncellemeBaslatiliyor = true;
+    const cocuk = spawn(launcher, ['--update', i.dosya, u.surum], { detached: true, stdio: 'ignore', cwd: import.meta.dirname, env: process.env });
+    cocuk.on('error', (e) => console.error('Güncelleyici başlatılamadı:', e.message));
+    cocuk.unref();
+    res.json({ ok: true, mesaj: 'Güncelleme hazırlanıyor. Uygulama birazdan yeniden başlatılacak.' });
+    res.on('finish', () => setTimeout(() => process.exit(0), 900));
+  } catch (e) {
+    guncellemeBaslatiliyor = false;
+    try { fs.rmSync(GUNCELLEME_FLAG, { force: true }); } catch { }
+    res.status(500).json({ hata: 'Güncelleme başlatılamadı: ' + e.message });
+  }
+});
+
+/* ---------- yasal parametre uçları ---------- */
+app.get('/api/mevzuat', (req, res) => res.json({ setler: mevzuatYerelOzetleri() }));
+
+app.get('/api/mevzuat/donem', (req, res) => {
+  const yil = Number(req.query.yil), ay = Number(req.query.ay);
+  if (!Number.isInteger(yil) || !Number.isInteger(ay) || ay < 1 || ay > 12) return res.status(400).json({ hata: 'Geçerli yıl ve ay girin.' });
+  const { ayar, set } = etkinAyarlar(db, yil, ay);
+  res.json({
+    yil, ay, set: set ? mevzuatSetiOzet(set) : null, kaynak: set ? 'mevzuat' : 'elle',
+    eksikAyarlar: eksikAyarlar(ayar), ayarHatalari: ayarHatalari(ayar),
+  });
+});
+
+app.post('/api/mevzuat/onizleme', sadeceAdmin, async (req, res) => {
+  try {
+    if (!GUNCELLEME.mevzuat && GUNCELLEME_AKTIF) { try { await guncellemeDenetle(); } catch { } }
+    const entry = (GUNCELLEME.mevzuat?.setler || []).find((s) => s.kod === String(req.body.kod || ''));
+    if (!entry) return res.status(404).json({ hata: 'Bu kod için yayınlanmış yasal parametre seti bulunamadı.' });
+    const { set, url } = await uzakMevzuatSetiIndir(entry);
+    const eski = etkinAyarlarTarih(db, set.gecerlilik_baslangic);
+    let eskiSet = eski.set, eskiAyar = eski.ayar;
+    if (!eskiSet) {
+      const onceki = db.prepare(`select * from mevzuat_setleri where aktif=1 and gecerlilik_bitis < ? order by gecerlilik_bitis desc, id desc limit 1`).get(set.gecerlilik_baslangic);
+      if (onceki) {
+        eskiSet = onceki;
+        try { eskiAyar = mevzuatAyarBirlestir(ayarlar(db), JSON.parse(onceki.parametreler)); } catch { }
+      }
+    }
+    const farklar = Object.keys(set.parametreler).map((anahtar) => {
+      const eskiHam = eskiAyar[anahtar];
+      const eskiDeger = eskiHam === '' || eskiHam == null ? null : Number(eskiHam);
+      const yeniDeger = set.parametreler[anahtar];
+      return { anahtar, etiket: AYAR_ETIKETLERI[anahtar] || anahtar, eski: Number.isFinite(eskiDeger) ? eskiDeger : null, yeni: yeniDeger, degisti: eskiDeger === null || Math.abs(eskiDeger - yeniDeger) > 1e-9 };
+    }).sort((a, b) => {
+      const s = AYAR_SIRASI.map((x) => x.anahtar);
+      return s.indexOf(a.anahtar) - s.indexOf(b.anahtar);
+    });
+    res.json({ ok: true, set, farklar, mevcutSetKodu: eskiSet?.kod || '', mevcutKaynak: eskiSet ? 'mevzuat' : 'elle', uzakUrl: url });
+  } catch (e) { res.status(400).json({ hata: e.message }); }
+});
+
+app.post('/api/mevzuat/uygula', sadeceAdmin, async (req, res) => {
+  try {
+    if (!GUNCELLEME.mevzuat) return res.status(400).json({ hata: 'Önce güncellemeleri denetleyin.' });
+    const entry = (GUNCELLEME.mevzuat.setler || []).find((s) => s.kod === String(req.body.kod || ''));
+    if (!entry) return res.status(404).json({ hata: 'Yayınlanmış yasal set bulunamadı.' });
+    const { set, url, sha256 } = await uzakMevzuatSetiIndir(entry);
+    const simdi = simdiIso();
+    let devreDisiKodlar = [];
+    let yeniSatir;
+    try {
+      db.exec('begin');
+      devreDisiKodlar = db.prepare(`select kod from mevzuat_setleri where aktif=1 and not (gecerlilik_bitis < ? or gecerlilik_baslangic > ?)`).all(set.gecerlilik_baslangic, set.gecerlilik_bitis).map((r) => r.kod);
+      db.prepare(`update mevzuat_setleri set aktif=0 where aktif=1 and not (gecerlilik_bitis < ? or gecerlilik_baslangic > ?)`).run(set.gecerlilik_baslangic, set.gecerlilik_bitis);
+      db.prepare(`insert into mevzuat_setleri (kod, ad, gecerlilik_baslangic, gecerlilik_bitis, yayim_tarihi, kaynak, kaynak_url, aciklama, parametreler, sha256, uzak_url, aktif, uygulayan_id, uygulama_tarihi, olusturma_tarihi)
+        values (?,?,?,?,?,?,?,?,?,?,?,1,?,?,?)
+        on conflict(kod) do update set ad=excluded.ad, gecerlilik_baslangic=excluded.gecerlilik_baslangic, gecerlilik_bitis=excluded.gecerlilik_bitis,
+          yayim_tarihi=excluded.yayim_tarihi, kaynak=excluded.kaynak, kaynak_url=excluded.kaynak_url, aciklama=excluded.aciklama,
+          parametreler=excluded.parametreler, sha256=excluded.sha256, uzak_url=excluded.uzak_url, aktif=1,
+          uygulayan_id=excluded.uygulayan_id, uygulama_tarihi=excluded.uygulama_tarihi, olusturma_tarihi=excluded.olusturma_tarihi`)
+        .run(set.kod, set.ad, set.gecerlilik_baslangic, set.gecerlilik_bitis, set.yayim_tarihi || '', set.kaynak || '', set.kaynak_url || '', set.aciklama || '',
+          JSON.stringify(set.parametreler), sha256, url, req.kullanici.id, simdi, simdi);
+      yeniSatir = db.prepare('select * from mevzuat_setleri where kod=?').get(set.kod);
+      const etkilenenBordro = db.prepare(`select distinct b.yil, b.ay, b.profil from bordro b where b.kilitli=0
+        and printf('%04d-%02d-01', b.yil, b.ay) between ? and ? order by b.yil, b.ay, b.profil`).all(set.gecerlilik_baslangic, set.gecerlilik_bitis);
+      db.exec('commit');
+      mevzuatUzakDurumuYenile();
+      res.json({
+        ok: true, set: mevzuatSetiOzet(yeniSatir), devreDisiKodlar: devreDisiKodlar.filter((k) => k !== set.kod), etkilenenBordro,
+        mesaj: `Yasal parametre seti uygulandı: ${set.ad}`,
+      });
+    } catch (e) { db.exec('rollback'); throw e; }
+  } catch (e) { res.status(400).json({ hata: 'Yasal set uygulanamadı: ' + e.message }); }
+});
+
+if (GUNCELLEME_AKTIF && process.env.DMR_OTOMATIK_GUNCELLEME !== '0') {
+  setTimeout(() => { guncellemeDenetle().catch(() => { }); }, 2000).unref?.();
+  setInterval(() => { guncellemeDenetle().catch(() => { }); }, 6 * 60 * 60 * 1000).unref?.();
+}
 
 app.listen(PORT, HOST, () => console.log(`DMR-Personel  http://localhost:${PORT}\nVeri klasörü: ${DATA_YOLU}`))
   .on('error', (e) => { console.error(`Başlatılamadı: ${e.code || e.message} (port ${PORT} kullanılıyor olabilir)`); process.exit(1); });
