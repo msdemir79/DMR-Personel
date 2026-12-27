@@ -20,6 +20,7 @@ const S = {
   personelDurum: 'calisan', personelArama: '',
   me: null, bs: null, ayar: {}, admin: false,
   personeller: [], bordroRows: [], toplamlar: {}, digerBordro: null, kpi: null, puantaj: null, kidem: null,
+  detayId: null, detay: null, onaySatirlar: [],
 };
 const DONGU = ['C', 'T', 'B', 'Y', 'S', 'U', 'M', 'D', ''];
 
@@ -57,9 +58,11 @@ async function acilis() {
   $('#giris').hidden = true; $('#uygulama').hidden = false;
   const [me, bs] = await Promise.all([api('/me'), api('/bootstrap')]);
   S.me = me; S.bs = bs; S.ayar = bs.ayar; S.admin = !!bs.admin;
+  $('#navOnay').hidden = !S.admin;
   if (!bs.subeler.some((s) => s.id === S.subeId)) S.subeId = bs.subeler[0]?.id || 0;
   oturumKullaniciYaz(); subeKontrolleriDoldur(); donemKontrolleriDoldur(); profilDugmeYaz(); gorunumKur();
   await veriCek();
+  onaySayisiYenile();
 }
 function oturumKullaniciYaz() {
   const ad = S.me?.ad || S.me?.kullanici_adi || '';
@@ -88,14 +91,18 @@ const GORUNUMLER = {
   izin: ['İzinler', 'Yıllık izin bakiyesi ve izin kayıtları', 'Izin'],
   bordro: ['Bordro', 'Resmî ve gayrı resmî bordro hesaplamaları', 'Bordro'],
   kidem: ['Kıdem / İhbar', 'Kıdem ve ihbar tazminatı hesaplaması', 'Kidem'],
+  onay: ['İzin Onayları', 'Bekleyen izin taleplerini onaylayın veya reddedin', 'Onay'],
+  detay: ['Personel Detayı', 'Ücret geçmişi, izinler ve bordro karşılaştırması', 'PersonelDetay'],
   ayar: ['Ayarlar', 'Parametreler, tanımlar ve kullanıcılar', 'Ayar'],
 };
 function gorunumKur() {
   const meta = GORUNUMLER[S.view] || GORUNUMLER.dashboard;
   $('#sayfaBaslik').textContent = meta[0]; $('#sayfaAlt').textContent = meta[1];
-  $$('.navItem').forEach((b) => b.classList.toggle('aktif', b.dataset.view === S.view));
+  const navAktif = S.view === 'detay' ? 'personel' : S.view;
+  $$('.navItem').forEach((b) => b.classList.toggle('aktif', b.dataset.view === navAktif));
   for (const [v, m] of Object.entries(GORUNUMLER)) { const el = $('#view' + m[2]); if (el) el.hidden = v !== S.view; }
-  $('#btnYazdir').hidden = ['dashboard', 'ayar'].includes(S.view);
+  $('#btnYazdir').hidden = ['dashboard', 'ayar', 'detay', 'onay'].includes(S.view);
+  $('#navOnay').hidden = !S.admin;
 }
 function menuKapat() { $('#uygulama').classList.remove('menuAcik'); $('#btnMenu').setAttribute('aria-expanded', 'false'); }
 function menuAcKapa() { const ac = $('#uygulama').classList.toggle('menuAcik'); $('#btnMenu').setAttribute('aria-expanded', ac ? 'true' : 'false'); }
@@ -126,9 +133,12 @@ async function veriCek() {
     else if (ctx.view === 'bordro') bordroYaz();
     else if (ctx.view === 'kidem') await kidemYaz(tur);
     else if (ctx.view === 'ayar') ayarYaz();
+    else if (ctx.view === 'onay') await onayYaz(tur);
+    else if (ctx.view === 'detay') await detayYaz(tur);
   } catch (e) { if (tur === veriCek.tur) { durumYaz(e.message, 'hata'); bildir(e.message, true); } return; }
   if (tur !== veriCek.tur) return;
   durumYaz(`${donemBaslik()} · ${subeAdi() || 'Tüm şubeler'} · ${S.personeller.length} personel`);
+  if (S.admin) onaySayisiYenile();
 }
 
 async function gorunumeGit(view) {
@@ -236,7 +246,7 @@ function personelYaz() {
       <td>${esc(p.sicil || '—')}</td><td>${esc(depAdi(p) || '—')}</td><td>${esc(p.meslek_adi || '—')}</td>
       <td>${esc(trTarih(p.giris_tarihi) || '—')}</td><td>${esc(trTarih(p.cikis_tarihi) || '—')}</td>
       <td class="sayi">${para(p.net_maas)} ₺</td><td class="sayi">${para(p.brut_maas)} ₺</td><td>${esc(p.telefon || '—')}</td>
-      <td><button type="button" class="btn mini" data-personel-ac="${p.id}">Düzenle</button></td></tr>`).join('')
+      <td><button type="button" class="btn mini" data-personel-ac="${p.id}">Detay</button></td></tr>`).join('')
       || `<tr><td colspan="10" class="bos">${q ? 'Aramanızla eşleşen personel bulunamadı.' : (S.personelDurum === 'ayrilan' ? 'İşten ayrılan personel yok.' : 'Bu şubede henüz personel kaydı yok. “Yeni Personel” ile başlayın.')}</td></tr>`}</tbody>`;
 }
 const DEGER_ETIKET = { E: 'Erkek', K: 'Kadın', calisan: 'Çalışıyor', ayrilan: 'İşten Ayrılan', Evli: 'Evli', Bekar: 'Bekar', Dul: 'Dul', '': '-' };
@@ -268,7 +278,7 @@ function personelFormHtml(p) {
     return `<label>${esc(etiket)}<input type="${tip}" name="${k}" value="${esc(v)}" ${tip === 'number' ? 'step="any"' : ''}></label>`;
   }).join('');
   return `<div class="modalSekme">${sekmeler.map((s, i) => `<button type="button" class="sekme ${i === 0 ? 'aktif' : ''}" data-s="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-    ${sekmeler.map((s, i) => `<div class="formGrid" data-panel="${esc(s)}" ${i ? 'hidden' : ''}>${alanHtml(s)}</div>`).join('')}
+    ${sekmeler.map((s, i) => `<div class="formGrid" data-panel="${esc(s)}" ${i ? 'hidden' : ''}>${alanHtml(s)}${s === 'Ücret' ? `<label>Ücret geçerlilik tarihi<input type="date" name="ucret_gecerlilik_tarihi" value="${esc(p.id ? bugunYerel() : (p.giris_tarihi || bugunYerel()))}"><span class="minik">Maaş değişirse bu tarihle ücret geçmişine eklenir.</span></label>` : ''}</div>`).join('')}
     <div class="formNot">Resmî bordro brüt maaş üzerinden, gayrı resmî bordro net maaş üzerinden hesaplanır. Boş bırakılan günler puantajda tam maaş kabul edilir.</div>`;
 }
 async function kaydetPersonel(id, g) {
@@ -282,12 +292,134 @@ function personelModal(id) {
   const p = S.personeller.find((x) => x.id === id) || {};
   acModal({
     baslik: p.ad_soyad || 'Personel', altBaslik: [p.sicil, depAdi(p)].filter(Boolean).join(' · '), govde: personelFormHtml(p), onSave: (g) => kaydetPersonel(id, g), saveText: 'Kaydet', genis: true,
-    onDelete: async () => { await api('/personel/' + id, { method: 'DELETE' }); await veriCek(); bildir('Personel kaydı silindi.'); },
+    onDelete: async () => {
+      await api('/personel/' + id, { method: 'DELETE' });
+      if (S.view === 'detay' && S.detayId === id) { S.view = 'personel'; gorunumKur(); }
+      await veriCek(); bildir('Personel kaydı silindi.');
+    },
   });
 }
 function yeniPersonelAc() {
   const p = { durum: 'calisan', cinsiyet: 'E', gunluk_calisma_saati: 8, haftalik_calisma_saati: 45, agi_dahil: 1 };
   acModal({ baslik: 'Yeni Personel', altBaslik: S.subeId ? subeAdi() : 'Şube seçilmedi', govde: personelFormHtml(p), onSave: (g) => kaydetPersonel(0, g), saveText: 'Personel Ekle', genis: true });
+}
+
+/* ---------- personel detay / ücret geçmişi / bordro karşılaştırması ---------- */
+async function personelDetayAc(id) {
+  if (!(await puantajKaydetGerekirse())) return;
+  S.detayId = id; S.view = 'detay'; gorunumKur(); menuKapat();
+  await veriCek();
+}
+function hizmetMetni(giris) {
+  if (!giris) return '—';
+  const g = new Date(giris), r = new Date(bugunYerel());
+  if (Number.isNaN(g.getTime()) || r < g) return '—';
+  let ay = (r.getFullYear() - g.getFullYear()) * 12 + (r.getMonth() - g.getMonth());
+  if (r.getDate() < g.getDate()) ay--;
+  if (ay < 0) ay = 0;
+  return `${Math.floor(ay / 12)} yıl ${ay % 12} ay`;
+}
+function durumRozeti(durum) {
+  const d = durum || 'bekliyor';
+  const ad = d === 'onaylandi' ? 'Onaylandı' : d === 'reddedildi' ? 'Reddedildi' : 'Onay bekliyor';
+  return `<span class="rozet ${esc(d)}">${esc(ad)}</span>`;
+}
+function ozetNesne(hucreler) {
+  const o = { eksikSaat: 0, eksikGun: 0, puantajGunu: 0, calisilan: 0, haftaTatili: 0, bayram: 0, ucretsiz: 0, rapor: 0, yillik: 0, devamsiz: 0, mazeret: 0, fm1: 0, fm2: 0, bayramSaat: 0 };
+  for (const h of Object.values(hucreler || {})) {
+    if (h.durum === 'C') { o.calisilan++; o.puantajGunu++; }
+    if (h.durum === 'B') { o.bayram++; o.puantajGunu++; }
+    if (h.durum === 'T') o.haftaTatili++;
+    if (h.durum === 'Y') { o.yillik++; o.puantajGunu++; }
+    if (h.durum === 'S') { o.rapor++; o.puantajGunu++; }
+    if (h.durum === 'U') { o.ucretsiz++; o.eksikGun++; }
+    if (h.durum === 'M') { o.devamsiz++; o.eksikGun++; }
+    if (h.durum === 'D') { o.mazeret++; o.puantajGunu++; if (S.ayar.mazeret_ucretli === '0') o.eksikGun++; }
+    o.eksikSaat += +h.eksik_saat || 0; o.fm1 += +h.fm1_saat || 0; o.fm2 += +h.fm2_saat || 0; o.bayramSaat += +h.bayram_saat || 0;
+  }
+  return o;
+}
+function karsilastirmaKartHtml(kod, r) {
+  const ad = kod === 'resmi' ? 'Resmî Bordro' : 'Gayrı Resmî Bordro';
+  const bas = `<div class="karsilastirmaKart ${kod}"><h4>${ad}<span class="rozet ${kod}">${kod === 'resmi' ? 'Vergili · SGK' : 'Vergisiz · net'}</span></h4>`;
+  if (!r) return `${bas}<div class="kBos">Bu dönem için hesaplanmadı.<br><button type="button" class="btn mini" data-detay-hesapla="${kod}">Bu türü hesapla</button></div></div>`;
+  const netToplam = kod === 'resmi' ? (Number(r.net_odenecek) || 0) : (Number(r.net_odenecek) || 0) + (Number(r.avans_toplam) || 0);
+  const satir = (a, v) => `<div class="kSatir"><span>${a}</span><b>${para(v)} ₺</b></div>`;
+  const detay = kod === 'resmi'
+    ? satir('Hakediş', r.hakedis) + satir('SGK + işsizlik', (+r.sgk_isci || 0) + (+r.issizlik || 0)) + satir('Gelir vergisi', r.gelir_vergisi) + satir('Damga vergisi', r.damga_vergisi) + satir('BES', r.bes_tutari) + satir('İşveren maliyeti', r.isveren_maliyet)
+    : satir('Hakediş', r.hakedis) + satir('Kesinti', r.kesinti_toplam) + satir('Avans', r.avans_toplam) + satir('Elden kalan', r.elden_odenecek);
+  return `${bas}<span class="kEtiket">Toplam net (avans öncesi)</span><span class="kNet">${para(netToplam)} ₺</span>${detay}</div>`;
+}
+async function detayYaz(tur = null) {
+  const p = S.personeller.find((x) => x.id === S.detayId);
+  if (!p) { $('#detayIcerik').innerHTML = '<div class="kart bos">Personel kaydı bulunamadı. Listeye dönün.</div>'; return; }
+  const [ucretCev, kars, izinler, bakiye, puantaj] = await Promise.all([
+    api(`/personel/${p.id}/ucret-gecmisi`),
+    api(`/personel/${p.id}/karsilastir?yil=${S.yil}&ay=${S.ay}`),
+    api(`/izinler?personel_id=${p.id}`),
+    p.durum === 'calisan' ? api(`/izin-bakiye?yil=${S.yil}&sube_id=${S.subeId}`) : Promise.resolve(null),
+    api(`/puantaj?yil=${S.yil}&ay=${S.ay}&sube_id=${S.subeId}`),
+  ]);
+  if (tur !== null && tur !== veriCek.tur) return;
+  S.detay = { ucretler: ucretCev.satirlar || [], karsilastir: kars, izinler: Array.isArray(izinler) ? izinler : [], bakiye: bakiye?.satirlar?.find((r) => r.id === p.id) || null, puantaj };
+  const ilk = (p.ad_soyad || '?').trim().split(/\s+/).map((x) => x[0]).slice(0, 2).join('').toLocaleUpperCase('tr-TR');
+  const oz = ozetNesne(puantaj.hucreler?.[p.id] || {});
+  const bakiyeKart = S.detay.bakiye ? `<div class="kpiKart olumlu"><span class="kEtiket">Kalan yıllık izin (${S.yil})</span><span class="kDeger">${S.detay.bakiye.kalan}</span><span class="kAlt">${S.detay.bakiye.toplam_hak} gün hak · ${S.detay.bakiye.kullanilan} gün kullanılan</span></div>` : '';
+  $('#detayIcerik').innerHTML = `<div class="kart detayHero">
+      <div class="detayKimlik"><span class="detayAvatar">${esc(ilk)}</span><div><h2>${esc(p.ad_soyad)} ${p.durum === 'calisan' ? '<span class="rozet tamam">Çalışıyor</span>' : '<span class="rozet notr">İşten ayrıldı</span>'}</h2>
+        <p class="detayAlt">${esc([p.sicil, depAdi(p), p.meslek_adi].filter(Boolean).join(' · ') || '—')}</p>
+        <div class="detayCipleri">${p.telefon ? `<span>☎ ${esc(p.telefon)}</span>` : ''}${p.giris_tarihi ? `<span>İşe giriş: ${esc(trTarih(p.giris_tarihi))}</span>` : ''}${p.cikis_tarihi ? `<span>Çıkış: ${esc(trTarih(p.cikis_tarihi))}</span>` : ''}<span>Hizmet: ${esc(hizmetMetni(p.giris_tarihi))}</span></div></div></div>
+      <div class="detayUcret"><div><span>Net Maaş (gayrı resmî)</span><strong>${para(p.net_maas)} ₺</strong></div><div><span>Brüt Maaş (resmî)</span><strong>${para(p.brut_maas)} ₺</strong></div></div>
+    </div>
+    <div class="kpiGrid detayKpi">
+      <div class="kpiKart"><span class="kEtiket">Bu ay puantaj günü</span><span class="kDeger">${oz.puantajGunu}</span></div>
+      <div class="kpiKart olumlu"><span class="kEtiket">Bu ay çalışılan gün</span><span class="kDeger">${oz.calisilan}</span></div>
+      <div class="kpiKart sicak"><span class="kEtiket">Bu ay eksik saat</span><span class="kDeger">${saat(oz.eksikSaat)}</span></div>
+      ${bakiyeKart}
+    </div>
+    <div class="kart"><div class="detayKartBaslik"><h3>Bordro Karşılaştırması · ${esc(donemBaslik())}</h3><span class="minik">Aynı personel, aynı dönem — iki bordro türü yan yana</span></div>
+      <div class="karsilastirmaGrid">${karsilastirmaKartHtml('resmi', kars.resmi)}<div class="farkKutu"><span>Net fark<br>Resmî − Gayrı Resmî</span><b>${kars.resmi && kars.net ? `${((+kars.resmi.net_odenecek || 0) - ((+kars.net.net_odenecek || 0) + (+kars.net.avans_toplam || 0))) >= 0 ? '+' : ''}${para((+kars.resmi.net_odenecek || 0) - ((+kars.net.net_odenecek || 0) + (+kars.net.avans_toplam || 0)))} ₺` : '—'}</b></div>${karsilastirmaKartHtml('net', kars.net)}</div>
+      <div class="minik" style="margin-top:8px">Resmî tarafta net hak ediş avans öncesidir. Gayrı resmî taraftaki “net ödenen” avansı düşülmüş tutardır; karşılaştırmada her iki tarafın avans öncesi toplam neti kullanılır.</div>
+    </div>
+    <div class="detayIkiKolon">
+      <div class="kart"><div class="detayKartBaslik"><h3>Ücret Geçmişi</h3><button type="button" class="btn mini" data-detay-ucret-ekle="1">+ Ücret Kaydı Ekle</button></div>
+        <div class="tabloSar kisa"><table class="veri tabloKucuk"><thead><tr><th>Geçerlilik</th><th class="sayi">Net Maaş</th><th class="sayi">Brüt Maaş</th><th>Kaynak</th><th>Açıklama</th></tr></thead>
+        <tbody>${S.detay.ucretler.map((u) => `<tr><td>${esc(trTarih(u.gecerlilik_tarihi) || '—')}</td><td class="sayi">${para(u.net_maas)} ₺</td><td class="sayi">${para(u.brut_maas)} ₺</td><td>${esc(u.kaynak || '—')}</td><td>${esc(u.aciklama || '—')}</td></tr>`).join('') || '<tr><td colspan="5" class="bos">Ücret geçmişi kaydı yok.</td></tr>'}</tbody></table></div>
+        <div class="minik" style="margin-top:8px">Ücret alanları personel kartından değiştirildiğinde otomatik kayıt eklenir; eski kayıtları buradan elle de ekleyebilirsiniz.</div>
+      </div>
+      <div class="kart"><div class="detayKartBaslik"><h3>İzin Kayıtları</h3><span class="minik">${S.detay.izinler.length} kayıt</span></div>
+        <div class="tabloSar kisa"><table class="veri tabloKucuk"><thead><tr><th>Tür</th><th>Başlangıç</th><th>Bitiş</th><th class="sayi">Gün</th><th>Durum</th></tr></thead>
+        <tbody>${S.detay.izinler.map((r) => `<tr><td>${esc(r.tur)}</td><td>${esc(trTarih(r.baslangic))}</td><td>${esc(trTarih(r.bitis))}</td><td class="sayi">${esc(r.gun_sayisi)}</td><td>${durumRozeti(r.durum)}</td></tr>`).join('') || '<tr><td colspan="5" class="bos">İzin kaydı yok.</td></tr>'}</tbody></table></div>
+      </div>
+    </div>
+    <div class="kart"><div class="detayKartBaslik"><h3>${esc(donemBaslik())} Puantaj Özeti</h3></div>
+      <div class="miniOzet"><span class="cip"><b>${oz.calisilan}</b> çalışılan gün</span><span class="cip"><b>${oz.haftaTatili}</b> hafta tatili</span><span class="cip"><b>${oz.yillik}</b> yıllık izin</span><span class="cip"><b>${oz.rapor}</b> rapor</span><span class="cip"><b>${oz.ucretsiz}</b> ücretsiz</span><span class="cip"><b>${oz.devamsiz}</b> devamsız</span><span class="cip"><b>${oz.mazeret}</b> mazeret</span><span class="cip"><b>${saat(oz.fm1)}</b> sa FM1</span><span class="cip"><b>${saat(oz.fm2)}</b> sa FM2</span><span class="cip"><b>${saat(oz.bayramSaat)}</b> sa bayram mesaisi</span></div>
+    </div>`;
+}
+function ucretGecmisiModalAc() {
+  const p = S.personeller.find((x) => x.id === S.detayId); if (!p) return;
+  const govde = `<div class="formGrid">
+    <label>Geçerlilik tarihi<input type="date" name="gecerlilik_tarihi" value="${bugunYerel()}"></label>
+    <label>Net Maaş (TL)<input type="number" step="0.01" min="0" name="net_maas" value="${Number(p.net_maas) || 0}"></label>
+    <label>Brüt Maaş (TL)<input type="number" step="0.01" min="0" name="brut_maas" value="${Number(p.brut_maas) || 0}"></label>
+    <label class="genis">Açıklama<input name="aciklama" placeholder="Örn. yıllık zam, terfi, düzeltme"></label>
+    <div class="formNot genis">Bu kayıt yalnızca ücret geçmişine eklenir; personel kartındaki güncel maaşı değiştirmez. Güncel maaşı değiştirmek için “Personeli Düzenle”yi kullanın.</div></div>`;
+  acModal({
+    baslik: 'Ücret Geçmişi Kaydı Ekle', altBaslik: p.ad_soyad, govde, saveText: 'Kaydet', genis: true,
+    onSave: async (g) => {
+      const net = Number(g.net_maas.value) || 0, brut = Number(g.brut_maas.value) || 0;
+      if (net === 0 && brut === 0) throw new Error('Net veya brüt maaş girilmelidir.');
+      await api(`/personel/${p.id}/ucret-gecmisi`, { method: 'POST', data: { gecerlilik_tarihi: g.gecerlilik_tarihi.value, net_maas: net, brut_maas: brut, aciklama: g.aciklama.value } });
+      await veriCek(); bildir('Ücret geçmişi kaydı eklendi.');
+    },
+  });
+}
+async function detayHesapla(profil) {
+  try {
+    const r = await api('/maas-hesapla', { method: 'POST', data: { yil: S.yil, ay: S.ay, profil, sube_id: S.subeId } });
+    bildir(`${r.adet} ${profil === 'resmi' ? 'resmî' : 'gayrı resmî'} bordro hesaplandı.`);
+    await veriCek();
+  } catch (e) { bildir(e.message, true); }
 }
 
 /* ---------- puantaj ---------- */
@@ -296,7 +428,7 @@ async function puantajCek(tur = null) {
   const data = await api(`/puantaj?yil=${ctx.yil}&ay=${ctx.ay}&sube_id=${ctx.subeId}`);
   if (tur !== null && tur !== veriCek.tur) return;
   const gunSayisi = new Date(ctx.yil, ctx.ay, 0).getDate();
-  S.puantaj = { ...data, ...ctx, gunSayisi, kirli: new Set() };
+  S.puantaj = { ...data, ...ctx, gunSayisi, kirli: new Set(), secili: new Set() };
   const P = S.puantaj;
   $('#puantajLegend').innerHTML = S.bs.izinKodlari.filter((k) => k.kod).map((k) => `<span class="legendChip kod-${esc(k.kod)}">${esc(k.kod)} = ${esc(k.ad)}</span>`).join('') + '<span class="legendNot">Tek tık: durum değiştir · Çift tık: saat / not</span>';
   const gunBaslik = [];
@@ -306,7 +438,7 @@ async function puantajCek(tur = null) {
   }
   const ozetBasliklar = [['eksikSaat', 'Eksik sa'], ['eksikGun', 'Eksik gün'], ['puantajGunu', 'P.Gün'], ['calisilan', 'Ç.Gün'], ['haftaTatili', 'H.Tatili'], ['bayram', 'Bayram'], ['ucretsiz', 'Ücretsiz'], ['rapor', 'Rapor'], ['yillik', 'Yıllık iz'], ['devamsiz', 'Devamsız'], ['mazeret', 'Mazeret'], ['fm1', 'FM1'], ['bayramSaat', 'Bay. mesai'], ['fm2', 'FM2']];
   const t = $('#tabloPuantaj');
-  t.innerHTML = `<thead><tr><th class="sab">Personel</th>${gunBaslik.join('')}${ozetBasliklar.map(([k, ad2]) => `<th class="ozet ozetBaslik" title="${esc(ad2)}">${esc(ad2)}</th>`).join('')}</tr></thead>
+  t.innerHTML = `<thead><tr><th class="sab"><input type="checkbox" id="puantajTumSec" title="Tüm personeli seç" aria-label="Tüm personeli seç"> Personel</th>${gunBaslik.join('')}${ozetBasliklar.map(([k, ad2]) => `<th class="ozet ozetBaslik" title="${esc(ad2)}">${esc(ad2)}</th>`).join('')}</tr></thead>
     <tbody>${P.personeller.map((p, i) => {
       const satir = P.hucreler[p.id] || {};
       const gunler = [];
@@ -315,7 +447,7 @@ async function puantajCek(tur = null) {
         const kod = h.durum || ''; const gecerli = S.bs.izinKodlari.some((x) => x.kod === kod);
         gunler.push(`<td class="gun ${tatil ? 'haftaSonu' : ''} ${gecerli && kod ? 'kod-' + kod : ''}" data-p="${p.id}" data-g="${g}" data-tatil="${tatil ? '1' : '0'}" title="${esc(kod ? kodAdi(kod) : '')}">${esc(kod)}</td>`);
       }
-      return `<tr data-p="${p.id}"><td class="sab"><div class="adHucre"><span class="siraNo">${i + 1}</span><div><strong>${esc(p.ad_soyad)}</strong><span class="altYazi">${esc([p.sicil, p.tc_no].filter(Boolean).join(' · ') || '—')}</span></div></div></td>${gunler.join('')}
+      return `<tr data-p="${p.id}"><td class="sab"><div class="adHucre"><input type="checkbox" class="secimKutu" data-p="${p.id}" aria-label="${esc(p.ad_soyad)} seç"><span class="siraNo">${i + 1}</span><div><strong>${esc(p.ad_soyad)}</strong><span class="altYazi">${esc([p.sicil, p.tc_no].filter(Boolean).join(' · ') || '—')}</span></div></div></td>${gunler.join('')}
         ${ozetBasliklar.map(([k]) => `<td class="ozet" data-k="${k}">0</td>`).join('')}</tr>`;
     }).join('') || `<tr><td colspan="${gunSayisi + 15}" class="bos">Bu dönemde puantaj listesinde personel yok.</td></tr>`}</tbody>`;
   const govde = t.querySelector('tbody');
@@ -351,22 +483,13 @@ function kayitDurumuYaz() {
   $('#puantajDurum').textContent = n ? `${n} personelde kaydedilmemiş değişiklik var` : 'Tüm değişiklikler kaydedildi';
   $('#puantajDurum').classList.toggle('kirli', n > 0); btn.disabled = n === 0; btn.classList.toggle('kirli', n > 0);
   const P = S.puantaj;
-  $('#puantajOzet').innerHTML = `<span class="cip"><b>${P.personeller.length}</b> personel</span><span class="cip"><b>${P.gunSayisi}</b> gün</span><span class="cip">${S.ayar.mazeret_ucretli === '0' ? 'Mazeret izni ücretsiz sayılıyor' : 'Mazeret izni ücretli sayılıyor'}</span>${n ? `<span class="cip uyari"><b>${n}</b> personel kaydedilmedi</span>` : ''}`;
+  const sec = P.secili?.size || 0;
+  $('#puantajOzet').innerHTML = `<span class="cip"><b>${P.personeller.length}</b> personel</span><span class="cip"><b>${P.gunSayisi}</b> gün</span><span class="cip">${S.ayar.mazeret_ucretli === '0' ? 'Mazeret izni ücretsiz sayılıyor' : 'Mazeret izni ücretli sayılıyor'}</span>${sec ? `<span class="cip"><b>${sec}</b> personel seçili</span>` : '<span class="cip">Sağ tık: toplu işlem menüsü</span>'}${n ? `<span class="cip uyari"><b>${n}</b> personel kaydedilmedi</span>` : ''}`;
+  const tum = $('#puantajTumSec'); if (tum) { tum.checked = P.personeller.length > 0 && sec === P.personeller.length; tum.indeterminate = sec > 0 && sec < P.personeller.length; }
 }
 function ozetHesapla(tr) {
   const pid = tr.dataset.p; const hucreler = S.puantaj.hucreler[pid] || {};
-  const o = { eksikSaat: 0, eksikGun: 0, puantajGunu: 0, calisilan: 0, haftaTatili: 0, bayram: 0, ucretsiz: 0, rapor: 0, yillik: 0, devamsiz: 0, mazeret: 0, fm1: 0, fm2: 0, bayramSaat: 0 };
-  for (const h of Object.values(hucreler)) {
-    if (h.durum === 'C') { o.calisilan++; o.puantajGunu++; }
-    if (h.durum === 'B') { o.bayram++; o.puantajGunu++; }
-    if (h.durum === 'T') o.haftaTatili++;
-    if (h.durum === 'Y') { o.yillik++; o.puantajGunu++; }
-    if (h.durum === 'S') { o.rapor++; o.puantajGunu++; }
-    if (h.durum === 'U') { o.ucretsiz++; o.eksikGun++; }
-    if (h.durum === 'M') { o.devamsiz++; o.eksikGun++; }
-    if (h.durum === 'D') { o.mazeret++; o.puantajGunu++; if (S.ayar.mazeret_ucretli === '0') o.eksikGun++; }
-    o.eksikSaat += +h.eksik_saat || 0; o.fm1 += +h.fm1_saat || 0; o.fm2 += +h.fm2_saat || 0; o.bayramSaat += +h.bayram_saat || 0;
-  }
+  const o = ozetNesne(hucreler);
   tr.querySelectorAll('td.ozet').forEach((td) => { const k = td.dataset.k; td.textContent = ['fm1', 'fm2', 'bayramSaat', 'eksikSaat'].includes(k) ? saat(o[k]) : o[k]; });
 }
 function saatModal(td) {
@@ -402,33 +525,162 @@ async function puantajKaydet() {
   catch (e) { bildir('Puantaj kaydedildi, ancak bordro güncellenemedi: ' + e.message, true); }
 }
 
+/* ---------- puantaj: seçim, toplu işlemler, sağ tık menüsü ---------- */
+function seciliPuantajPidleri() { return S.puantaj ? [...S.puantaj.secili] : []; }
+function tumPuantajPidleri() { return S.puantaj ? S.puantaj.personeller.map((p) => p.id) : []; }
+function topluDurumUygula(pidler, mod) {
+  const P = S.puantaj; if (!P) return 0;
+  let degisen = 0;
+  const benzersiz = [...new Set((pidler || []).map(Number))];
+  for (const pid of benzersiz) {
+    const tr = $(`#tabloPuantaj tr[data-p="${pid}"]`);
+    const onceki = JSON.stringify(P.hucreler[pid] || {});
+    if (mod === 'temizle') { P.hucreler[pid] = {}; }
+    else {
+      for (let g = 1; g <= P.gunSayisi; g++) {
+        const tatil = [0, 6].includes(new Date(P.yil, P.ay - 1, g).getDay());
+        const mevcut = P.hucreler[pid]?.[g];
+        if (mod === 'geldi') { const h = hucreSatiri(pid, g); h.durum = tatil ? 'T' : 'C'; }
+        else if (mod === 'isGunu') { if (!mevcut || !mevcut.durum) { const h = hucreSatiri(pid, g); h.durum = tatil ? 'T' : 'C'; } }
+        else if (mod === 'bosC') { if (!mevcut || !mevcut.durum) { const h = hucreSatiri(pid, g); h.durum = 'C'; } }
+      }
+    }
+    if (JSON.stringify(P.hucreler[pid] || {}) !== onceki) {
+      degisen++; markDirty(pid);
+      if (tr) {
+        const satir = P.hucreler[pid] || {};
+        tr.querySelectorAll('td.gun').forEach((td) => hucreYaz(td, satir[+td.dataset.g] || BOS_HUCRE()));
+        ozetHesapla(tr);
+      }
+    }
+  }
+  if (degisen) kayitDurumuYaz();
+  return degisen;
+}
+function puantajHizli(mod) {
+  if (!S.puantaj?.personeller?.length) return bildir('Bu dönemde puantaj listesinde personel yok.', true);
+  const pidler = tumPuantajPidleri();
+  if (mod === 'isGunu') {
+    const n = topluDurumUygula(pidler, 'isGunu');
+    bildir(n ? `${n} personelin iş günleri dolduruldu (hafta içi C, hafta sonu T). Kaydetmeyi unutmayın.` : 'Doldurulacak boş gün yok.');
+  } else if (mod === 'bosC') {
+    const n = topluDurumUygula(pidler, 'bosC');
+    bildir(n ? `${n} personelin boş hücreleri C yapıldı. Kaydetmeyi unutmayın.` : 'Doldurulacak boş hücre yok.');
+  }
+}
+function sagMenuKapat() { const m = $('#sagMenu'); if (m) m.hidden = true; }
+function sagMenuAc(x, y, pid) {
+  const P = S.puantaj; if (!P) return;
+  S.sagMenuPid = pid;
+  const sec = P.secili?.size || 0;
+  const m = $('#sagMenu');
+  m.innerHTML = `<div class="menuBaslik">Bu personel</div>
+    <button type="button" role="menuitem" data-cm="tek-geldi">Bu personeli geldi yap <span class="kisayol">iş günü C · hafta sonu T</span></button>
+    <button type="button" role="menuitem" data-cm="tek-temizle">Bu personeli temizle <span class="kisayol">tüm günler</span></button>
+    <div class="menuAyrac"></div>
+    <div class="menuBaslik">Seçili personel (${sec})</div>
+    <button type="button" role="menuitem" data-cm="secili-geldi" ${sec ? '' : 'disabled'}>Seçili personeli geldi yap</button>
+    <button type="button" role="menuitem" data-cm="secili-temizle" ${sec ? '' : 'disabled'}>Seçili personeli temizle</button>
+    <div class="menuAyrac"></div>
+    <div class="menuBaslik">Tüm personel (${P.personeller.length})</div>
+    <button type="button" role="menuitem" data-cm="tumu-geldi">Tümünü geldi yap</button>
+    <button type="button" role="menuitem" data-cm="tumu-temizle">Tümünü temizle</button>
+    <div class="menuAyrac"></div>
+    <button type="button" role="menuitem" data-cm="kapat">Menüyü kapat <span class="kisayol">Esc</span></button>`;
+  m.hidden = false;
+  m.style.left = Math.max(6, Math.min(x, window.innerWidth - m.offsetWidth - 8)) + 'px';
+  m.style.top = Math.max(6, Math.min(y, window.innerHeight - m.offsetHeight - 8)) + 'px';
+}
+function sagMenuEylemi(eylem, pid) {
+  const P = S.puantaj; if (!P) return;
+  if (eylem === 'kapat') return;
+  if (eylem === 'tek-geldi') { const n = topluDurumUygula([pid], 'geldi'); if (n) bildir('Personel geldi yapıldı; kaydetmeyi unutmayın.'); return; }
+  if (eylem === 'tek-temizle') { if (!confirm('Bu personelin tüm günleri, saatleri ve notları temizlensin mi?')) return; const n = topluDurumUygula([pid], 'temizle'); if (n) bildir('Personel puantajı temizlendi; kaydetmeyi unutmayın.'); return; }
+  const sec = seciliPuantajPidleri();
+  if (eylem === 'secili-geldi') { if (!sec.length) return; const n = topluDurumUygula(sec, 'geldi'); if (n) bildir(`${n} seçili personel geldi yapıldı; kaydetmeyi unutmayın.`); return; }
+  if (eylem === 'secili-temizle') { if (!sec.length) return; if (!confirm(`${sec.length} seçili personelin tüm puantaj hücreleri temizlensin mi?`)) return; const n = topluDurumUygula(sec, 'temizle'); if (n) bildir(`${n} seçili personelin puantajı temizlendi; kaydetmeyi unutmayın.`); return; }
+  if (eylem === 'tumu-geldi') { const n = topluDurumUygula(tumPuantajPidleri(), 'geldi'); if (n) bildir(`Tüm personel (${n}) geldi yapıldı; kaydetmeyi unutmayın.`); return; }
+  if (eylem === 'tumu-temizle') { if (!confirm('Tüm personelin bu ayki günleri, saatleri ve notları temizlensin mi?')) return; const n = topluDurumUygula(tumPuantajPidleri(), 'temizle'); if (n) bildir('Tüm personelin puantajı temizlendi; kaydetmeyi unutmayın.'); return; }
+}
+
 /* ---------- izin ---------- */
+async function onaySayisiYenile() {
+  if (!S.admin) { $('#navOnay').hidden = true; return; }
+  $('#navOnay').hidden = false;
+  try {
+    const r = await api('/onay-sayisi'); S.bekleyenSayisi = r.bekleyen;
+    $('#onayRozet').hidden = !r.bekleyen; $('#onayRozet').textContent = r.bekleyen;
+  } catch { /* sessizce geç */ }
+}
+function izinIslemleriHtml(r) {
+  const parcalar = [];
+  if (S.admin && r.durum === 'bekliyor') parcalar.push(`<button type="button" class="btn mini" data-izin-onay="${r.id}">Onayla</button>`, `<button type="button" class="btn mini tehlike" data-izin-red="${r.id}">Reddet</button>`);
+  if (S.admin || (r.durum === 'bekliyor' && r.olusturan_id === S.me?.id)) parcalar.push(`<button type="button" class="btn mini tehlike" data-izin-sil="${r.id}">Sil</button>`);
+  return parcalar.length ? `<span class="onayIslem">${parcalar.join('')}</span>` : '—';
+}
 async function izinYaz(tur = null) {
   const [rows, bak] = await Promise.all([
     api(`/izinler?sube_id=${S.subeId}&yil=${S.yil}&ay=${S.ay}`),
     api(`/izin-bakiye?sube_id=${S.subeId}&yil=${S.yil}`),
   ]);
   if (tur !== null && tur !== veriCek.tur) return;
-  $('#bakiyeYil').textContent = `${bak.yil} · yıllık hak: ${bak.hak} gün`;
-  $('#tabloIzinBakiye').innerHTML = `<thead><tr><th>Personel</th><th>Sicil</th><th>Giriş</th><th class="sayi">Hak</th><th class="sayi">Kullanılan</th><th class="sayi">Kalan</th></tr></thead>
-    <tbody>${bak.satirlar.map((r, i) => `<tr><td><span class="siraNo">${i + 1}</span> &nbsp;${esc(r.ad_soyad)}</td><td>${esc(r.sicil || '—')}</td><td>${esc(trTarih(r.giris_tarihi) || '—')}</td>
-      <td class="sayi">${esc(bak.hak)}</td><td class="sayi">${esc(r.kullanilan)}</td><td class="sayi ${r.kalan < 0 ? 'negatif' : ''}">${esc(r.kalan)}</td></tr>`).join('') || `<tr><td colspan="6" class="bos">Bu yılda çalışan personel yok.</td></tr>`}</tbody>`;
+  $('#btnIzinDevri').hidden = !S.admin;
+  $('#bakiyeYil').textContent = `${bak.yil} · standart hak ${bak.hak} gün + devir/ek hak`;
+  $('#tabloIzinBakiye').innerHTML = `<thead><tr><th>Personel</th><th>Sicil</th><th class="sayi">Standart</th><th class="sayi">Devir</th><th class="sayi">Ek</th><th class="sayi">Toplam Hak</th><th class="sayi">Kullanılan</th><th class="sayi">Bekleyen</th><th class="sayi">Kalan</th></tr></thead>
+    <tbody>${bak.satirlar.map((r, i) => `<tr><td><span class="siraNo">${i + 1}</span> &nbsp;${esc(r.ad_soyad)}</td><td>${esc(r.sicil || '—')}</td>
+      <td class="sayi">${esc(bak.hak)}</td><td class="sayi">${esc(r.devir)}</td><td class="sayi">${esc(r.ek)}</td><td class="sayi"><b>${esc(r.toplam_hak)}</b></td><td class="sayi">${esc(r.kullanilan)}</td><td class="sayi">${r.bekleyen ? `<span class="rozet bekliyor">${esc(r.bekleyen)}</span>` : '0'}</td><td class="sayi ${r.kalan < 0 ? 'negatif' : ''}"><b>${esc(r.kalan)}</b></td></tr>`).join('') || `<tr><td colspan="9" class="bos">Bu yılda çalışan personel yok.</td></tr>`}</tbody>`;
   $('#izinDonem').textContent = `${donemBaslik()} dönemiyle kesişen kayıtlar`;
-  $('#tabloIzin').innerHTML = `<thead><tr><th>Personel</th><th>Tür</th><th>Başlangıç</th><th>Bitiş</th><th class="sayi">Gün</th><th>Ücretli</th><th>Açıklama</th><th></th></tr></thead>
+  $('#tabloIzin').innerHTML = `<thead><tr><th>Personel</th><th>Tür</th><th>Başlangıç</th><th>Bitiş</th><th class="sayi">Gün</th><th>Durum</th><th>Ücretli</th><th>Açıklama</th><th>İşlem</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td>${esc(r.ad_soyad)}</td><td><span class="rozet notr">${esc(r.tur)}</span></td><td>${esc(trTarih(r.baslangic))}</td><td>${esc(trTarih(r.bitis))}</td>
-      <td class="sayi">${esc(r.gun_sayisi)}</td><td>${r.ucretli ? 'Evet' : 'Hayır'}</td><td>${esc(r.aciklama || '—')}</td>
-      <td><button type="button" class="btn mini tehlike" data-izin-sil="${r.id}">Sil</button></td></tr>`).join('') || `<tr><td colspan="8" class="bos">Bu dönemde izin kaydı yok.</td></tr>`}</tbody>`;
+      <td class="sayi">${esc(r.gun_sayisi)}</td><td>${durumRozeti(r.durum)}</td><td>${r.ucretli ? 'Evet' : 'Hayır'}</td><td>${esc(r.aciklama || '—')}</td><td>${izinIslemleriHtml(r)}</td></tr>`).join('') || `<tr><td colspan="9" class="bos">Bu dönemde izin kaydı yok.</td></tr>`}</tbody>`;
 }
 async function izinSil(id, btn) {
   if (!btn.dataset.onay) {
-    btn.dataset.onay = '1'; btn.textContent = 'Onayla'; setTimeout(() => { if (btn.isConnected) { btn.textContent = 'Sil'; delete btn.dataset.onay; } }, 3000); return;
+    btn.dataset.onay = '1'; btn.textContent = 'Silmeyi onayla'; setTimeout(() => { if (btn.isConnected) { btn.textContent = 'Sil'; delete btn.dataset.onay; } }, 3000); return;
   }
   try {
     const r = await api('/izin/' + id, { method: 'DELETE' });
     let rec = null; try { rec = await bordroTazele(null, undefined, { sessiz: true }); } catch (e) { bildir(e.message, true); }
-    await veriCek();
+    await veriCek(); onaySayisiYenile();
     bildir(`İzin kaydı silindi${r.silinen ? `, ${r.silinen} puantaj günü geri alındı` : ''}${rec ? ` · ${rec.adet} bordro yenilendi` : ''}.`);
   } catch (e) { bildir(e.message, true); }
+}
+async function izinOnayla(id) {
+  try {
+    const r = await api(`/izin/${id}/onayla`, { method: 'POST' });
+    let rec = null; try { rec = await bordroTazele(null, undefined, { sessiz: true }); } catch (e) { bildir(e.message, true); }
+    await veriCek();
+    bildir(`İzin onaylandı${r.isaretlenen ? ` · ${r.isaretlenen} gün puantaja işlendi` : ''}${rec ? ` · ${rec.adet} bordro yenilendi` : ''}.`);
+  } catch (e) { bildir(e.message, true); }
+}
+async function izinReddet(id) {
+  try { await api(`/izin/${id}/reddet`, { method: 'POST' }); await veriCek(); bildir('İzin talebi reddedildi; puantaj değişmedi.'); }
+  catch (e) { bildir(e.message, true); }
+}
+async function izinleriTopluSonuclandir(idler, onayla) {
+  const ids = [...new Set(idler.map(Number).filter(Boolean))]; if (!ids.length) return bildir('Önce en az bir izin talebi seçin.', true);
+  const hatalar = []; let adet = 0;
+  for (const id of ids) { try { await api(`/izin/${id}/${onayla ? 'onayla' : 'reddet'}`, { method: 'POST' }); adet++; } catch (e) { hatalar.push(`${id}: ${e.message}`); } }
+  if (onayla && adet) { try { await bordroTazele(null, undefined, { sessiz: true }); } catch (e) { hatalar.push(e.message); } }
+  await veriCek(); onaySayisiYenile();
+  bildir(`${adet} izin talebi ${onayla ? 'onaylandı' : 'reddedildi'}` + (hatalar.length ? ` · ${hatalar.length} işlem başarısız: ${hatalar[0]}` : ''), hatalar.length > 0);
+  return adet;
+}
+function onaySeciliIdler() { return $$('#tabloOnay .onaySec:checked').map((x) => +x.dataset.id); }
+async function onayYaz(tur = null) {
+  if (!S.admin) return;
+  const rows = await api('/izinler?durum=bekliyor&sube_id=0');
+  if (tur !== null && tur !== veriCek.tur) return;
+  rows.sort((a, b) => String(a.baslangic || '').localeCompare(String(b.baslangic || '')) || String(a.ad_soyad).localeCompare(String(b.ad_soyad), 'tr'));
+  S.onaySatirlar = rows;
+  const toplamGun = rows.reduce((t, r) => t + (Number(r.gun_sayisi) || 0), 0);
+  $('#onayOzet').innerHTML = `<span class="cip"><b>${rows.length}</b> bekleyen talep</span><span class="cip"><b>${toplamGun}</b> gün izin</span><span class="cip">Onaylanan izinler puantaja otomatik işlenir</span>`;
+  $('#tabloOnay').innerHTML = `<thead><tr><th class="secimSutun"><input type="checkbox" id="onayTumSec" aria-label="Tüm bekleyenleri seç"></th><th>Talep Tarihi</th><th>Personel</th><th>Şube</th><th>Tür</th><th>Başlangıç</th><th>Bitiş</th><th class="sayi">Gün</th><th>Ücretli</th><th>Talep Eden</th><th>Açıklama</th><th>İşlem</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td class="secimSutun"><input type="checkbox" class="onaySec" data-id="${r.id}" aria-label="${esc(r.ad_soyad)} talebini seç"></td>
+      <td>${esc(trTarih((r.olusturma_tarihi || '').slice(0, 10)) || '—')}</td><td><strong>${esc(r.ad_soyad)}</strong><span class="altYazi">${esc(r.sicil || '—')}</span></td><td>${esc(r.sube_adi || '—')}</td><td><span class="rozet notr">${esc(r.tur)}</span></td>
+      <td>${esc(trTarih(r.baslangic))}</td><td>${esc(trTarih(r.bitis))}</td><td class="sayi">${esc(r.gun_sayisi)}</td><td>${r.ucretli ? 'Evet' : 'Hayır'}</td><td>${esc(r.olusturan_ad || r.olusturan_kullanici || '—')}</td><td>${esc(r.aciklama || '—')}</td>
+      <td><span class="onayIslem"><button type="button" class="btn mini" data-izin-onay="${r.id}">Onayla</button><button type="button" class="btn mini tehlike" data-izin-red="${r.id}">Reddet</button></span></td></tr>`).join('') || `<tr><td colspan="12" class="bos">Bekleyen izin talebi yok.</td></tr>`}</tbody>`;
+  const tum = $('#onayTumSec'); if (tum) { tum.checked = false; tum.onchange = () => $$('#tabloOnay .onaySec').forEach((c) => { c.checked = tum.checked; }); }
 }
 const IZIN_TURLERI = ['YILLIK', 'ÜCRETSİZ', 'RAHATSIZ', 'HASTALIK', 'MAZERET', 'DOĞUM', 'SÜT'];
 function izinModalAc() {
@@ -442,15 +694,64 @@ function izinModalAc() {
     <label>Bitiş<input type="date" name="bitis" value="${bas}"></label>
     <label>Ücretli<select name="ucretli"><option value="1">Evet</option><option value="0">Hayır</option></select></label>
     <label class="genis">Açıklama<input name="aciklama"></label>
-    <div class="formNot genis">İzin kaydı, seçilen tarih aralığındaki boş/çalışılan puantaj günlerine ilgili kodla işlenir. Elle girilmiş saatler korunur.</div></div>`;
+    <div class="formNot genis">Talep önce yönetici onayına düşer. Onaylandığında seçilen tarih aralığındaki boş/çalışılan puantaj günlerine ilgili kod işlenir; elle girilmiş saatler korunur.</div></div>`;
   acModal({
-    baslik: 'İzin Kaydı', altBaslik: `${donemBaslik()} dönemi`, govde, saveText: 'Kaydet', genis: true,
+    baslik: 'İzin Talebi', altBaslik: `${donemBaslik()} dönemi`, govde, saveText: 'Talep Gönder', genis: true,
     onSave: async (g) => {
       if (g.bitis.value < g.baslangic.value) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
       const r = await api('/izin', { method: 'POST', data: { personel_id: +g.personel_id.value, tur: g.tur.value, baslangic: g.baslangic.value, bitis: g.bitis.value, ucretli: g.ucretli.value === '1', aciklama: g.aciklama.value } });
-      let rec = null; try { rec = await bordroTazele(null, undefined, { sessiz: true }); } catch (e) { bildir(e.message, true); }
-      await veriCek();
-      bildir(`İzin kaydı eklendi (${r.gun_sayisi} gün)` + (r.isaretlenen ? ` · ${r.isaretlenen} güne “${r.puantaj_kod}” işlendi` : '') + (rec ? ` · ${rec.adet} bordro yenilendi` : ''));
+      await veriCek(); onaySayisiYenile();
+      bildir(`İzin talebi oluşturuldu (${r.gun_sayisi} gün) · yönetici onayı bekliyor.`);
+    },
+  });
+}
+function topluIzinModalAc(presecili = []) {
+  const calisanlar = S.personeller.filter((p) => p.durum === 'calisan');
+  if (!calisanlar.length) { bildir('Önce bir personel kaydı ekleyin.', true); return; }
+  const sec = new Set((presecili || []).map(Number));
+  const bas = `${S.yil}-${pad2(S.ay)}-01`;
+  const govde = `<div class="formGrid">
+    <label class="genis">Personeller (çoklu seçim için Ctrl / Shift)<select name="personel_ids" multiple size="8">${calisanlar.map((p) => `<option value="${p.id}" ${sec.has(p.id) ? 'selected' : ''}>${esc(p.ad_soyad)}${p.sicil ? ' · ' + esc(p.sicil) : ''}</option>`).join('')}</select></label>
+    <label>Tür<select name="tur">${IZIN_TURLERI.map((t) => `<option value="${t}">${esc(t)}</option>`).join('')}</select></label>
+    <label>Başlangıç<input type="date" name="baslangic" value="${bas}"></label>
+    <label>Bitiş<input type="date" name="bitis" value="${bas}"></label>
+    <label>Ücretli<select name="ucretli"><option value="1">Evet</option><option value="0">Hayır</option></select></label>
+    <label class="genis">Açıklama<input name="aciklama" placeholder="Toplu izin açıklaması"></label>
+    <div class="formNot genis">Seçilen her personel için aynı tarih aralığında bir izin talebi oluşturulur. Talepler yönetici onayına düşer.</div></div>`;
+  acModal({
+    baslik: 'Toplu İzin Talebi', altBaslik: `${donemBaslik()} dönemi`, govde, saveText: 'Talepleri Oluştur', genis: true,
+    onSave: async (g) => {
+      const ids = [...g.personel_ids.selectedOptions].map((o) => +o.value);
+      if (!ids.length) throw new Error('En az bir personel seçin.');
+      if (g.bitis.value < g.baslangic.value) throw new Error('Bitiş tarihi başlangıçtan önce olamaz.');
+      const r = await api('/izin/toplu', { method: 'POST', data: { personel_ids: ids, tur: g.tur.value, baslangic: g.baslangic.value, bitis: g.bitis.value, ucretli: g.ucretli.value === '1', aciklama: g.aciklama.value } });
+      await veriCek(); onaySayisiYenile();
+      bildir(`${r.olusturulan} personel için izin talebi oluşturuldu (${r.gun_sayisi} gün) · yönetici onayı bekliyor.`);
+    },
+  });
+}
+async function izinDevriModalAc() {
+  if (!S.admin) return;
+  let bak, onceki;
+  try {
+    [bak, onceki] = await Promise.all([
+      api(`/izin-bakiye?yil=${S.yil}&sube_id=${S.subeId}`),
+      api(`/izin-bakiye?yil=${S.yil - 1}&sube_id=${S.subeId}`),
+    ]);
+  } catch (e) { return bildir(e.message, true); }
+  if (!bak.satirlar.length) return bildir('Bu şubede aktif personel yok.', true);
+  const oncekiMap = new Map(onceki.satirlar.map((r) => [r.id, r]));
+  const govde = `<div class="formNot" style="padding-top:12px">Önceki yıldan kalan izinleri yeni yıla aktarmak için devir günlerini kontrol edip kaydedin. Devir ve ek haklar yalnızca bu yılı etkiler.</div>
+    <div class="tabloSar kisa" style="margin:0 16px 12px"><table class="veri tabloKucuk"><thead><tr><th>Personel</th><th class="sayi">Önceki Yıl Kalan</th><th class="sayi">Devredilecek Gün</th><th class="sayi">Ek Hak</th></tr></thead><tbody>
+    ${bak.satirlar.map((r) => { const ok = oncekiMap.get(r.id); const onerilen = Number(r.devir) !== 0 ? Number(r.devir) : Math.max(0, Number(ok?.kalan) || 0);
+      return `<tr><td>${esc(r.ad_soyad)}</td><td class="sayi">${ok ? esc(ok.kalan) : '—'}</td><td class="sayi"><input type="number" step="0.5" min="0" name="devir_${r.id}" value="${onerilen}" style="width:90px;text-align:right"></td><td class="sayi"><input type="number" step="0.5" min="0" name="ek_${r.id}" value="${Number(r.ek) || 0}" style="width:80px;text-align:right"></td></tr>`; }).join('')}
+    </tbody></table></div>`;
+  acModal({
+    baslik: 'İzin Devri / Aktarımı', altBaslik: `${S.yil} yılına önceki yıldan kalan günlerin aktarımı`, govde, saveText: 'Devri Kaydet', genis: true,
+    onSave: async (g) => {
+      const satirlar = bak.satirlar.map((r) => ({ personel_id: r.id, devir_gun: Number(g['devir_' + r.id]?.value) || 0, ek_gun: Number(g['ek_' + r.id]?.value) || 0, aciklama: `${S.yil} izin devri` }));
+      const r = await api('/izin-devir', { method: 'POST', data: { yil: S.yil, satirlar } });
+      await veriCek(); bildir(`${r.adet} personelin izin devri kaydedildi.`);
     },
   });
 }
@@ -801,6 +1102,18 @@ function sifreModalAc() {
   });
 }
 
+/* ---------- rapor indirme ---------- */
+function raporIndir(tur, parametreler) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(parametreler)) if (v !== undefined && v !== null && v !== '') q.set(k, v);
+  const a = document.createElement('a'); a.href = `/api/rapor/${tur}?${q.toString()}`; a.download = ''; a.style.display = 'none';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function raporPuantajIndir(format) { raporIndir('puantaj', { format, yil: S.yil, ay: S.ay, sube_id: S.subeId }); }
+function raporBordroIndir(format) { raporIndir('bordro', { format, yil: S.yil, ay: S.ay, sube_id: S.subeId, profil: S.profil }); }
+function raporPersonelIndir(format) { raporIndir('personel', { format, sube_id: S.subeId, durum: S.personelDurum }); }
+function raporIzinIndir(format) { raporIndir('izin', { format, yil: S.yil, ay: S.ay, sube_id: S.subeId }); }
+
 /* ---------- olay bağlantıları ---------- */
 function baglantilariKur() {
   $('#loginForm').addEventListener('submit', async (ev) => {
@@ -846,13 +1159,65 @@ function baglantilariKur() {
   $('#personelSekmeleri').addEventListener('click', (e) => {
     const b = e.target.closest('[data-pdurum]'); if (!b) return; S.personelDurum = b.dataset.pdurum; if (S.view === 'personel') personelYaz();
   });
-  $('#tabloPersonel').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) personelModal(+tr.dataset.id); });
+  $('#tabloPersonel').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) personelDetayAc(+tr.dataset.id); });
+  $('#btnDetayGeri').onclick = () => gorunumeGit('personel');
+  $('#btnDetayDuzenle').onclick = () => { if (S.detayId) personelModal(S.detayId); };
+  $('#viewPersonelDetay').addEventListener('click', async (e) => {
+    if (e.target.closest('[data-detay-ucret-ekle]')) return ucretGecmisiModalAc();
+    const h = e.target.closest('[data-detay-hesapla]'); if (h) await detayHesapla(h.dataset.detayHesapla);
+  });
+  $('#btnPersonelCsv').onclick = () => raporPersonelIndir('csv');
+  $('#btnPersonelXlsx').onclick = () => raporPersonelIndir('xlsx');
 
   $('#btnPuantajKaydet').onclick = async () => {
     try { await puantajKaydet(); await veriCek(); } catch (e) { bildir(e.message, true); }
   };
+  $('#btnPuantajIsGunu').onclick = () => puantajHizli('isGunu');
+  $('#btnPuantajBosC').onclick = () => puantajHizli('bosC');
+  $('#btnPuantajCsv').onclick = () => raporPuantajIndir('csv');
+  $('#btnPuantajXlsx').onclick = () => raporPuantajIndir('xlsx');
+  $('#btnPuantajPdf').onclick = () => raporPuantajIndir('pdf');
+  $('#btnBordroCsv').onclick = () => raporBordroIndir('csv');
+  $('#btnBordroXlsx').onclick = () => raporBordroIndir('xlsx');
+  $('#btnBordroPdf').onclick = () => raporBordroIndir('pdf');
+  $('#btnIzinCsv').onclick = () => raporIzinIndir('csv');
+  $('#btnIzinXlsx').onclick = () => raporIzinIndir('xlsx');
+  $('#btnTopluIzin').onclick = async () => { const sec = S.view === 'puantaj' ? seciliPuantajPidleri() : []; if (!(await puantajKaydetGerekirse())) return; topluIzinModalAc(sec); };
+  $('#btnTopluIzin2').onclick = () => topluIzinModalAc();
+  $('#btnIzinDevri').onclick = () => izinDevriModalAc().catch((e) => bildir(e.message, true));
+  $('#tabloPuantaj').addEventListener('change', (e) => {
+    if (!S.puantaj) return;
+    if (e.target.id === 'puantajTumSec') {
+      S.puantaj.secili = e.target.checked ? new Set(tumPuantajPidleri()) : new Set();
+      $$('#tabloPuantaj .secimKutu').forEach((c) => { c.checked = e.target.checked; });
+      kayitDurumuYaz();
+    } else if (e.target.classList.contains('secimKutu')) {
+      const id = +e.target.dataset.p; if (e.target.checked) S.puantaj.secili.add(id); else S.puantaj.secili.delete(id);
+      kayitDurumuYaz();
+    }
+  });
+  $('#tabloPuantaj').addEventListener('contextmenu', (ev) => {
+    if (!S.puantaj) return;
+    const tr = ev.target.closest('tbody tr[data-p]'); if (!tr) return;
+    ev.preventDefault(); sagMenuAc(ev.clientX, ev.clientY, +tr.dataset.p);
+  });
+  $('#sagMenu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cm]'); if (!b || b.disabled) return;
+    const eylem = b.dataset.cm; sagMenuKapat(); sagMenuEylemi(eylem, S.sagMenuPid);
+  });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#sagMenu')) sagMenuKapat(); });
   $('#btnIzinEkle').onclick = izinModalAc;
-  $('#tabloIzin').addEventListener('click', (e) => { const b = e.target.closest('[data-izin-sil]'); if (b) izinSil(+b.dataset.izinSil, b); });
+  $('#tabloIzin').addEventListener('click', async (e) => {
+    const onay = e.target.closest('[data-izin-onay]'); if (onay) return izinOnayla(+onay.dataset.izinOnay);
+    const red = e.target.closest('[data-izin-red]'); if (red) return izinReddet(+red.dataset.izinRed);
+    const b = e.target.closest('[data-izin-sil]'); if (b) izinSil(+b.dataset.izinSil, b);
+  });
+  $('#tabloOnay').addEventListener('click', async (e) => {
+    const onay = e.target.closest('[data-izin-onay]'); if (onay) return izinOnayla(+onay.dataset.izinOnay);
+    const red = e.target.closest('[data-izin-red]'); if (red) return izinReddet(+red.dataset.izinRed);
+  });
+  $('#btnOnaySeciliOnayla').onclick = () => izinleriTopluSonuclandir(onaySeciliIdler(), true);
+  $('#btnOnaySeciliReddet').onclick = () => izinleriTopluSonuclandir(onaySeciliIdler(), false);
 
   $('#btnMaas').onclick = maasHesapla;
   $('#btnOdemeler').onclick = () => odemelerModal().catch((e) => bildir(e.message, true));
@@ -903,7 +1268,10 @@ function baglantilariKur() {
     const maas = e.target.closest('[data-maas-hesapla]'); if (maas) { await maasHesapla(); return; }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !$('#modalSar').hidden) { modalKapat(); return; }
+    if (e.key === 'Escape') {
+      if (!$('#sagMenu').hidden) { sagMenuKapat(); return; }
+      if (!$('#modalSar').hidden) { modalKapat(); return; }
+    }
     if (e.key === 'F2') {
       if (S.view === 'puantaj') { e.preventDefault(); if (!$('#btnPuantajKaydet').disabled) $('#btnPuantajKaydet').click(); }
       else if (S.view === 'ayar') { e.preventDefault(); $('#btnAyarKaydet').click(); }

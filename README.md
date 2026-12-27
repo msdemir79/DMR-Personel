@@ -2,7 +2,7 @@
 
 **Personel, puantaj, resmî ve gayrı resmî bordro yönetimi.** Yerel ağda çalışan, kurulumu kolay, tek sayfalık bir işletme uygulaması.
 
-Tek çalışma zamanı bağımlılığı Express 5, veritabanı SQLite (`node:sqlite`). Derleme adımı, harici servis veya bulut hesabı gerekmez.
+Sunucu Express 5, veritabanı SQLite (`node:sqlite`) kullanır; raporlar ExcelJS ve PDFKit ile üretilir. Derleme adımı, harici servis veya bulut hesabı gerekmez.
 
 Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Personel)
 
@@ -13,6 +13,10 @@ Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Perso
 - **İki bordro türü:** Brüt maaş üzerinden SGK, gelir vergisi, damga vergisi ve BES hesaplayan **Resmî Bordro**; anlaşılan net maaş üzerinden çalışan **Gayrı Resmî Bordro**.
 - **Güçlü resmî hesap motoru:** SGK tavanı yalnız prime esas kazancı sınırlar; gelir vergisi matrahı tavanlanmaz. Kümülatif gelir vergisi, asgari ücret gelir vergisi ve damga vergisi istisnaları, isteğe bağlı AGI, BES ve işveren maliyeti hesaplanır.
 - **Kullanışlı puantaj ekranı:** Renk kodlu gün durumları, tek tıkla durum değiştirme, çift tıkla saat/not girişi, sabit personel sütunu, yalnız değişen personelin kaydedilmesi ve F2 kısayolu.
+- **Puantaj hızlı işlemleri:** Satır seçimi, sağ tık menüsü, “İş günlerini doldur”, “Boşları C yap”, seçili/bu/tüm personel için “geldi yap” ve “temizle”.
+- **Raporlar:** Puantaj, bordro, personel ve izin listeleri için CSV, Excel ve PDF dışa aktarma. Excel puantaj raporu gün gün matrisi, PDF puantaj raporu özet tabloyu içerir.
+- **Personel detayı:** Ücret geçmişi, izin kayıtları, aylık puantaj özeti ve resmî/gayrı resmî bordronun yan yana karşılaştırması.
+- **İzin onay akışı:** Tekli/toplu izin talepleri yönetici onayına düşer; onay ekranında seçilerek onaylanır ya da reddedilir. Onaylanan izin puantaja işlenir; izin devri (önceki yıldan kalan günler) desteklenir.
 - **Dönem değiştirme güvenliği:** Kaydedilmemiş puantaj, ay/yıl değiştirilirken doğru (eski) döneme kaydedilir; yeni dönemin üzerine yazılmaz.
 - **Gösterge panosu:** Dönemin çalışan/KPI özeti, iki bordro türünün toplamları, dönem kontrol listesi ve hızlı işlemler.
 - **İzin, kıdem/ihbar, bordro kilidi, yazdırma ve bordro pusulası.**
@@ -28,6 +32,16 @@ Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Perso
 | Gayrı Resmî Bordro | Mobil |
 |---|---|
 | ![Gayrı resmî bordro](docs/screenshots/05-bordro-gayri-resmi.png) | ![Mobil genel bakış](docs/screenshots/08-mobil-genel-bakis.png) |
+
+| Personel Detayı | İzin Onayları |
+|---|---|
+| ![Personel detayı](docs/screenshots/09-personel-detayi.png) | ![İzin onayları](docs/screenshots/10-izin-onaylari.png) |
+
+![Puantaj sağ tık menüsü](docs/screenshots/11-sag-tik-menusu.png)
+
+| İzinler | İzin Devri / Aktarımı |
+|---|---|
+| ![İzinler](docs/screenshots/12-izinler.png) | ![İzin devri](docs/screenshots/13-izin-devri.png) |
 
 > Ekran görüntülerindeki kişiler, tutarlar ve parametreler tamamen **örnek veridir**; `npm run gorsel` komutuyla üretilmiştir. Gerçek veri klasörünüzden alınmamıştır.
 
@@ -65,10 +79,12 @@ Uygulama `0.0.0.0` üzerinde dinler; varsayılan olarak düz HTTP kullanır. Gü
 | Ekran | Ne yapar? |
 |---|---|
 | **Genel Bakış** | Seçili dönem/şube için çalışan sayıları, iki bordro türünün toplamı, ayar ve bordro durumu, hızlı eylemler |
-| **Personel** | Arama, çalışan/işten ayrılan sekmeleri, sekmeli personel düzenleme formu (kimlik, çalışma, ücret, iletişim, not) |
-| **Puantaj** | Aylık gün matrisi; `C,T,B,Y,S,U,M,D` kodları; eksik/FM1/FM2/bayram saatleri; özet sütunları; toplu kaydetme |
-| **İzinler** | Yıllık izin bakiyesi ve dönemle kesişen izin kayıtları; izin eklendiğinde puantaja kod işleme |
-| **Bordro** | Resmî/gayrı resmî profil seçimi, hesaplama, özet kartları, kilit açma/kapatma, ek ödeme-kesinti-avans, pusula yazdırma |
+| **Personel** | Arama, çalışan/işten ayrılan sekmeleri, CSV/Excel dışa aktarma; satıra tıklayınca personel detay sayfası |
+| **Personel Detayı** | Ücret geçmişi (otomatik + manuel kayıt), izin kayıtları, bu ay puantaj özeti, resmî/gayrı resmî bordro karşılaştırması |
+| **Puantaj** | Aylık gün matrisi; `C,T,B,Y,S,U,M,D` kodları; eksik/FM1/FM2/bayram saatleri; hızlı doldurma; sağ tık menüsü; CSV/Excel/PDF |
+| **İzinler** | Yıllık izin bakiyesi (standart + devir + ek hak), bekleyen günler, izin kayıtları; tekli/toplu izin talebi; izin devri; CSV/Excel |
+| **İzin Onayları** | Yöneticinin bekleyen talepleri inceleme, seçili talepleri toplu onaylama/reddetme ekranı (yalnız yönetici) |
+| **Bordro** | Resmî/gayrı resmî profil seçimi, hesaplama, özet kartları, kilit açma/kapatma, ek ödeme-kesinti-avans, pusula yazdırma; CSV/Excel/PDF |
 | **Kıdem / İhbar** | Seçilen tarihe göre kıdem ve ihbar tazminatı tahmini |
 | **Ayarlar** | Firma/şube bilgileri, resmî bordro parametreleri, departmanlar, meslekler, kullanıcılar (yönetici) |
 
@@ -80,6 +96,37 @@ Uygulama `0.0.0.0` üzerinde dinler; varsayılan olarak düz HTTP kullanır. Gü
 - Kaydedilmiş bir bordro varsa puantaj kaydı mevcut profildeki bordroyu otomatik olarak yeniden hesaplar. Kilitli bordro satırları atlanır.
 - Puantajda boş bırakılan günler maaştan otomatik düşülmez; yalnızca `U`, `M` ve ayara göre `D` günleri eksik gün sayılır. Hatalı/eksik girişe karşı ay sonunda kontrol edin.
 - Hiç puantaj girilmemiş bir personelde resmî bordro prim günü 30 varsayılır; ay sonunda puantajı mutlaka kontrol edin.
+
+### Puantaj hızlı işlemleri ve sağ tık menüsü
+
+- **Seçim:** Her personelin adının solundaki kutuyu işaretleyin. Başlıktaki kutu tüm personeli seçer. Seçili personel sayısı özet çiplerinde görünür.
+- **İş günlerini doldur:** Tüm personelin boş hafta içi günlerini `C`, boş hafta sonu günlerini `T` yapar. Dolu günlere dokunmaz.
+- **Boşları C yap:** Hangi gün olduğuna bakmadan tüm boş hücreleri `C` yapar.
+- **Sağ tık menüsü:** Bir gün hücresine veya personel satırına sağ tıklayın:
+  - **Bu personeli geldi yap / temizle** — yalnız sağ tıklanan personel.
+  - **Seçili personeli geldi yap / temizle** — yalnız işaretli personeller (seçim yoksa seçenek devre dışıdır).
+  - **Tümünü geldi yap / temizle** — dönemdeki tüm personel.
+  - “Geldi yap” hafta içini `C`, hafta sonunu `T` yapar; saat ve notları korur. “Temizle” tüm günleri, saatleri ve notları siler (onay ister). İşlemler önce ekranda tutulur; **Kaydet (F2)** ile kalıcı olur.
+- **Toplu izin:** Puantaj veya İzinler ekranından birden fazla personel seçip aynı tarih aralığı için toplu izin talebi oluşturun. Talepler yönetici onayına düşer.
+- **Dışa aktarma:** Puantaj ekranındaki CSV/Excel/PDF düğmeleri sunucudan indirilebilir dosya üretir. Excel/CSV gün gün matrisi ve özet sütunlarını; PDF ise okunabilir bir özet tabloyu içerir.
+
+### İzin onay akışı
+
+1. Kullanıcı **İzin Talebi** veya **Toplu İzin** oluşturur. Talep `Onay bekliyor` durumundadır; puantajı ve izin bakiyesinin kullanılan kısmını değiştirmez. Bekleyen günler bakiyede ayrı sütunda görünür.
+2. Yönetici kenar menüdeki **İzin Onayları** ekranında talepleri inceler; satırdaki **Onayla / Reddet** veya üstteki **Seçilenleri Onayla / Reddet** düğmesini kullanır. Menüde bekleyen talep sayısı rozet olarak görünür.
+3. Onaylanan izin, ilgili tarih aralığındaki uygun puantaj günlerine tür kodunu işler ve yıllık izin bakiyesinden düşer; mevcut bordro varsa yeniden hesaplanır. Reddedilen izin puantajı değiştirmez.
+4. Onaylanmış veya reddedilmiş bir kaydı yalnız yönetici silebilir. Normal kullanıcı yalnız kendi bekleyen talebini geri çekebilir.
+
+### İzin devri / aktarımı
+
+Yönetici, İzinler ekranındaki **İzin Devri** düğmesiyle önceki yıldan kalan günleri yeni yıla devredebilir. Pencerede her personel için önceki yıl kalanı, devredilecek gün ve ek hak alanları bulunur. Kaydedilen devir/ek günler yalnızca seçilen yılın toplam hakkına eklenir (`izin_hak` tablosu). Standart yıllık hak `Ayarlar → yıllık_izin_gun` değerinden gelir.
+
+### Ücret geçmişi ve bordro karşılaştırması
+
+- Personel listesinde bir satıra tıklayın: **Personel Detayı** açılır.
+- Personel kartındaki net/brüt maaş değiştirildiğinde tarih, eski/yeni tutar ve kaynak bilgisiyle **ücret geçmişine** otomatik kayıt eklenir. “Ücret Kaydı Ekle” ile geçmişe elle kayıt eklenebilir; bu işlem personel kartındaki güncel maaşı değiştirmez.
+- Detaydaki **Bordro Karşılaştırması** aynı personel ve dönem için Resmî Bordro ile Gayrı Resmî Bordroyu yan yana gösterir. Her iki tarafın avans öncesi toplam neti ve farkı hesaplanır; eksik profil varsa sayfadan o tür için hesaplama başlatılabilir.
+- Ücret geçmişi kayıtları `ucret_gecmisi`, personel detayı ise mevcut tablolarla birlikte `ucret-gecmisi` ve `karsilastir` uçlarından beslenir.
 
 ## Bordro hesaplama yöntemi
 
@@ -111,17 +158,18 @@ Ayarlar tek bir değer seti tutar. Farklı dönemlerin farklı resmî parametrel
 - Veritabanı `data/dmr.db` dosyasıdır. Çalışırken `dmr.db-wal` ve `dmr.db-shm` eşlik dosyaları oluşabilir.
 - **Yalnızca `dmr.db` dosyasını kopyalamayın.** Sunucuyu durdurup `data` klasörünün tamamını kopyalayın veya SQLite’ın çevrimiçi yedekleme (`VACUUM INTO` / backup API) yöntemini kullanın.
 - `data/` klasörü Git tarafından yoksayılır. Gerçek personel verisi, TC kimlik numaraları, IBAN’lar, parola özetleri depoya eklenmez.
-- Açılışta eski veritabanlarına yeni bordro kolonları otomatik eklenir (`PRAGMA user_version = 2`). Yine de büyük güncellemelerden önce yedek alın.
+- Açılışta eski veritabanlarına yeni bordro/izin kolonları ve `ucret_gecmisi`, `izin_hak` tabloları otomatik eklenir (`PRAGMA user_version = 3`). Bu sürümden önceki izin kayıtları `onaylandi` kabul edilir; mevcut personelin ücreti için başlangıç geçmiş kaydı üretilir. Yine de büyük güncellemelerden önce yedek alın.
 - Otomatik yedekleme ve denetim günlüğü bu sürümde yoktur.
 
 ## Testler
 
 ```bash
-npm test                 # bordro motoru birim testleri (ağ/DB gerekmez)
+npm test                 # bordro motoru + rapor üretici testleri (ağ/DB gerekmez)
+npm run test:rapor       # CSV / Excel / PDF çıktı doğrulaması
 npm run test:reconcile   # şablon karşılaştırması
 npm run test:e2e         # uçtan uca API testleri — taze geçici veritabanı
 npm run test:ui          # Chrome/Edge ile arayüz duman testi — taze geçici veritabanı
-npm run test:all         # birim + şablon + uçtan uca
+npm run test:all         # birim + rapor + şablon + uçtan uca
 npm run gorsel           # UI testi + docs/screenshots görsellerini yeniden üretir
 ```
 
@@ -136,6 +184,8 @@ server.js                 Express API, oturum ve yetki
 db/index.js               SQLite bağlantısı, ayarlar, şema migrasyonu
 db/schema.sql             Tablolar
 lib/payroll.js            Resmî/gayrı resmî bordro, kıdem/ihbar
+lib/rapor.js              CSV, Excel (ExcelJS) ve PDF (PDFKit) rapor üreticileri
+assets/fonts/             PDF gömülü DejaVu Sans yazı tipleri ve lisansı
 public/index.html         Uygulama iskeleti
 public/app.js             Arayüz mantığı (vanilla JS)
 public/styles.css         Tema ve mobil uyum
@@ -147,8 +197,10 @@ data/.gitkeep             Veri klasörü yer tutucusu (gerçek DB Git dışında
 
 ## Sürüm
 
-**v2.0.0** — DMR-Personel adıyla yenilenen arayüz, resmî ve gayrı resmî bordro profilleri, düzeltilmiş resmî bordro motoru, güvenli oturum yönetimi ve otomatik testler.
+**v2.1.0** — Puantaj hızlı işlemleri, sağ tık menüsü, toplu izin, izin devri, yönetici izin onay ekranı, personel detay sayfası, ücret geçmişi, resmî/gayrı resmî bordro karşılaştırması ve CSV/Excel/PDF raporları.
 
 ## Lisans
 
 Bu depo `UNLICENSED` olarak işaretlenmiştir. Tüm hakları saklıdır.
+
+PDF raporlarında gömülü olarak kullanılan DejaVu Sans yazı tipleri kendi açık kaynak lisansına tabidir; lisans metni `assets/fonts/DejaVu-LICENSE.txt` dosyasındadır.

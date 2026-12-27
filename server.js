@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { openDb, verifyPassword, hashPassword, ayarlar, AYAR_SIRASI, AYAR_GRUPLARI, AYAR_ETIKETLERI } from './db/index.js';
 import { hesapla, gunOzeti, eksikAyarlar, ayarHatalari, kidemIhbar, IZIN_KODLARI, IZIN_TUR_KODU, PROFILLER, ZORUNLU_AYARLAR } from './lib/payroll.js';
+import { raporCsv, raporXlsx, raporPdf } from './lib/rapor.js';
 
 const DATA_YOLU = process.env.DMR_DATA_DIR || path.join(import.meta.dirname, 'data');
 const db = openDb(DATA_YOLU);
@@ -11,6 +12,15 @@ const oturumlar = new Map(); // token -> { id, ad, kullanici_adi, yetki, sonEris
 const PORT = process.env.PORT || 1510;
 const OTURUM_SURESI_MS = 12 * 60 * 60 * 1000; // 12 saat hareketsizlik
 const COOKIE_SECURE = process.env.DMR_COOKIE_SECURE === '1';
+const simdiIso = () => new Date().toISOString();
+const bugunIso = () => simdiIso().slice(0, 10);
+const gecerliTarih = (t) => (typeof t === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(new Date(t).getTime()) ? t : '');
+const paraYaz = (n) => (Number(n) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function ucretGecmisiEkle(personelId, { net, brut, tarih, kaynak, aciklama = '' }) {
+  db.prepare(`insert into ucret_gecmisi (personel_id, gecerlilik_tarihi, net_maas, brut_maas, kaynak, aciklama, olusturma_tarihi)
+    values (?,?,?,?,?,?,?)`).run(personelId, gecerliTarih(tarih) || bugunIso(), Number(net) || 0, Number(brut) || 0, kaynak || '', aciklama || '', simdiIso());
+}
 
 app.disable('x-powered-by');
 app.use((req, res, next) => {
@@ -199,16 +209,31 @@ app.post('/api/personel', (req, res) => {
   const cols = Object.keys(d);
   try {
     const r = db.prepare(`insert into personel (${cols.join(',')}) values (${cols.map(() => '?').join(',')})`).run(...cols.map((k) => d[k]));
-    res.json({ id: Number(r.lastInsertRowid) });
+    const id = Number(r.lastInsertRowid);
+    if ((Number(d.net_maas) || 0) !== 0 || (Number(d.brut_maas) || 0) !== 0) {
+      ucretGecmisiEkle(id, { net: d.net_maas || 0, brut: d.brut_maas || 0, tarih: gecerliTarih(b.ucret_gecerlilik_tarihi) || d.giris_tarihi || bugunIso(), kaynak: 'İşe giriş', aciklama: 'İlk ücret kaydı' });
+    }
+    res.json({ id });
   } catch (e) { hataYaniti(res, e, 'Seçilen şube/departman/meslek kaydı bulunamadı.'); }
 });
 app.put('/api/personel/:id', (req, res) => {
-  if (!db.prepare('select id from personel where id=?').get(req.params.id)) return res.status(404).json({ hata: 'Personel bulunamadı.' });
+  const eski = db.prepare('select * from personel where id=?').get(req.params.id);
+  if (!eski) return res.status(404).json({ hata: 'Personel bulunamadı.' });
   const d = personelKaydi(req.body);
   const cols = Object.keys(d);
   if (!cols.length) return res.json({ ok: true });
   try { db.prepare(`update personel set ${cols.map((c) => c + '=?').join(',')} where id=?`).run(...cols.map((c) => d[c]), req.params.id); }
   catch (e) { return hataYaniti(res, e, 'Seçilen şube/departman/meslek kaydı bulunamadı.'); }
+  // Ücret alanları değiştiyse geçmişe yeni bir kayıt ekle; diğer alan düzenlemeleri geçmişi kirletmez.
+  const yeniNet = 'net_maas' in d ? d.net_maas : (Number(eski.net_maas) || 0);
+  const yeniBrut = 'brut_maas' in d ? d.brut_maas : (Number(eski.brut_maas) || 0);
+  const eskiNet = Number(eski.net_maas) || 0, eskiBrut = Number(eski.brut_maas) || 0;
+  if (Math.abs((Number(yeniNet) || 0) - eskiNet) > 0.001 || Math.abs((Number(yeniBrut) || 0) - eskiBrut) > 0.001) {
+    const degisim = [];
+    if (Math.abs((Number(yeniNet) || 0) - eskiNet) > 0.001) degisim.push(`Net: ${paraYaz(eskiNet)} ₺ → ${paraYaz(yeniNet)} ₺`);
+    if (Math.abs((Number(yeniBrut) || 0) - eskiBrut) > 0.001) degisim.push(`Brüt: ${paraYaz(eskiBrut)} ₺ → ${paraYaz(yeniBrut)} ₺`);
+    ucretGecmisiEkle(eski.id, { net: yeniNet, brut: yeniBrut, tarih: gecerliTarih(req.body.ucret_gecerlilik_tarihi) || bugunIso(), kaynak: 'Personel kartı', aciklama: degisim.join(' · ') });
+  }
   res.json({ ok: true });
 });
 app.delete('/api/personel/:id', (req, res) => {
@@ -221,6 +246,30 @@ app.delete('/api/personel/:id', (req, res) => {
   if (ilgili.length) return res.status(400).json({ hata: `${p.ad_soyad} için ${ilgili.map(([ad, n]) => `${n} ${ad}`).join(', ')} kaydı var; önce o dönem kayıtlarını silin.` });
   db.prepare('delete from personel where id=?').run(p.id);
   res.json({ ok: true });
+});
+
+app.get('/api/personel/:id/ucret-gecmisi', (req, res) => {
+  const p = db.prepare('select id, ad_soyad, net_maas, brut_maas from personel where id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ hata: 'Personel bulunamadı.' });
+  const rows = db.prepare(`select * from ucret_gecmisi where personel_id=? order by gecerlilik_tarihi desc, id desc`).all(p.id);
+  res.json({ personel: p, satirlar: rows });
+});
+app.post('/api/personel/:id/ucret-gecmisi', (req, res) => {
+  const p = db.prepare('select id from personel where id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ hata: 'Personel bulunamadı.' });
+  const net = Number(req.body.net_maas) || 0, brut = Number(req.body.brut_maas) || 0;
+  if (net < 0 || brut < 0) return res.status(400).json({ hata: 'Ücret tutarları negatif olamaz.' });
+  if (net === 0 && brut === 0) return res.status(400).json({ hata: 'Net veya brüt maaş girilmelidir.' });
+  ucretGecmisiEkle(p.id, { net, brut, tarih: gecerliTarih(req.body.gecerlilik_tarihi) || bugunIso(), kaynak: 'Manuel kayıt', aciklama: req.body.aciklama || '' });
+  res.json({ ok: true });
+});
+app.get('/api/personel/:id/karsilastir', (req, res) => {
+  const p = db.prepare('select id from personel where id=?').get(req.params.id);
+  if (!p) return res.status(404).json({ hata: 'Personel bulunamadı.' });
+  const yil = Number(req.query.yil) || new Date().getFullYear();
+  const ay = Number(req.query.ay) || (new Date().getMonth() + 1);
+  const rows = db.prepare('select * from bordro where personel_id=? and yil=? and ay=?').all(p.id, yil, ay);
+  res.json({ yil, ay, resmi: rows.find((r) => r.profil === 'resmi') || null, net: rows.find((r) => r.profil === 'net') || null });
 });
 
 app.get('/api/departman', (req, res) => res.json(db.prepare('select * from departman order by kod, adi').all()));
@@ -469,42 +518,339 @@ function izinPuantaj({ personel_id, baslangic, bitis, kod, kaldir = false }) {
   return islem;
 }
 
+function izinTarihAraligi(baslangic, bitis) {
+  const b = gecerliTarih(baslangic), e = gecerliTarih(bitis);
+  if (!b || !e) return { hata: 'Geçerli başlangıç ve bitiş tarihi girin.' };
+  if (e < b) return { hata: 'Bitiş tarihi başlangıçtan önce olamaz.' };
+  const gun = Math.round((new Date(e) - new Date(b)) / 86400000) + 1;
+  if (gun > 400) return { hata: 'Tek izin kaydı en fazla 400 gün olabilir.' };
+  return { gun, baslangic: b, bitis: e };
+}
+
 app.get('/api/izinler', (req, res) => {
-  const { sube_id, yil, ay } = req.query;
-  const tumDonem = !(yil && ay);
-  const bas = tumDonem ? '' : donemBasi(yil, ay);
-  const son = tumDonem ? '9999-12-31' : donemSonu(yil, ay);
-  res.json(db.prepare(`select i.*, p.ad_soyad, p.sicil from izin i join personel p on p.id=i.personel_id
-    where (?=0 or p.sube_id=?) and i.bitis>=? and i.baslangic<=? order by p.ad_soyad, i.baslangic`).all(sube_id || 0, sube_id || 0, bas, son));
+  const { sube_id, yil, ay, durum, personel_id } = req.query;
+  const kosullar = [], args = [];
+  if (Number(sube_id) > 0) { kosullar.push('p.sube_id=?'); args.push(Number(sube_id)); }
+  if (yil && ay) { kosullar.push('i.bitis>=?', 'i.baslangic<=?'); args.push(donemBasi(yil, ay), donemSonu(yil, ay)); }
+  if (durum) { kosullar.push('i.durum=?'); args.push(String(durum)); }
+  if (Number(personel_id) > 0) { kosullar.push('i.personel_id=?'); args.push(Number(personel_id)); }
+  const sql = `select i.*, p.ad_soyad, p.sicil, p.sube_id, s.adi sube_adi,
+      ok.ad_soyad olusturan_ad, ok.kullanici_adi olusturan_kullanici,
+      onk.ad_soyad onaylayan_ad, onk.kullanici_adi onaylayan_kullanici
+    from izin i join personel p on p.id=i.personel_id
+    left join sube s on s.id=p.sube_id
+    left join kullanici ok on ok.id=i.olusturan_id
+    left join kullanici onk on onk.id=i.onaylayan_id
+    ${kosullar.length ? 'where ' + kosullar.join(' and ') : ''}
+    order by p.ad_soyad, i.baslangic`;
+  res.json(db.prepare(sql).all(...args));
 });
+
+app.get('/api/onay-sayisi', sadeceAdmin, (req, res) => res.json({ bekleyen: db.prepare("select count(*) c from izin where durum='bekliyor'").get().c }));
 
 app.get('/api/izin-bakiye', (req, res) => {
   const yil = Number(req.query.yil) || new Date().getFullYear();
   const sube = Number(req.query.sube_id) || 0;
   const hak = parseFloat(ayarlar(db).yillik_izin_gun) || 14;
   const rows = db.prepare(`select p.id, p.ad_soyad, p.sicil, p.giris_tarihi,
-      (select ifnull(sum(i.gun_sayisi),0) from izin i where i.personel_id=p.id and i.tur='YILLIK' and substr(i.baslangic,1,4)=?) kullanilan
-    from personel p where p.durum='calisan' and (?=0 or p.sube_id=?) order by p.ad_soyad`).all(String(yil), sube, sube);
-  res.json({ yil, hak, satirlar: rows.map((r) => ({ ...r, kalan: Math.round((hak - r.kullanilan) * 100) / 100 })) });
+      coalesce(h.devir_gun,0) devir, coalesce(h.ek_gun,0) ek, coalesce(h.aciklama,'') devir_aciklama,
+      (select ifnull(sum(i.gun_sayisi),0) from izin i where i.personel_id=p.id and i.tur='YILLIK' and i.durum='onaylandi' and substr(i.baslangic,1,4)=?) kullanilan,
+      (select ifnull(sum(i.gun_sayisi),0) from izin i where i.personel_id=p.id and i.tur='YILLIK' and i.durum='bekliyor' and substr(i.baslangic,1,4)=?) bekleyen
+    from personel p left join izin_hak h on h.personel_id=p.id and h.yil=?
+    where p.durum='calisan' and (?=0 or p.sube_id=?) order by p.ad_soyad`).all(String(yil), String(yil), yil, sube, sube);
+  res.json({
+    yil, hak,
+    satirlar: rows.map((r) => {
+      const toplam_hak = Math.round((hak + (Number(r.devir) || 0) + (Number(r.ek) || 0)) * 100) / 100;
+      return { ...r, hak, toplam_hak, kalan: Math.round((toplam_hak - (Number(r.kullanilan) || 0)) * 100) / 100 };
+    }),
+  });
 });
+
+const izinEkleStmt = db.prepare(`insert into izin (personel_id,tur,baslangic,bitis,ucretli,gun_sayisi,aciklama,durum,olusturan_id,olusturma_tarihi)
+  values (?,?,?,?,?,?,?,?,?,?)`);
 
 app.post('/api/izin', (req, res) => {
   const b = req.body;
   if (!b.personel_id || !b.baslangic || !b.bitis) return res.status(400).json({ hata: 'Personel, başlangıç ve bitiş tarihi zorunlu' });
-  if (b.bitis < b.baslangic) return res.status(400).json({ hata: 'Bitiş tarihi başlangıçtan önce olamaz.' });
-  const gun = Math.round((new Date(b.bitis) - new Date(b.baslangic)) / 86400000) + 1;
+  const aralik = izinTarihAraligi(b.baslangic, b.bitis);
+  if (aralik.hata) return res.status(400).json({ hata: aralik.hata });
+  if (!db.prepare('select id from personel where id=?').get(b.personel_id)) return res.status(404).json({ hata: 'Personel bulunamadı.' });
   const tur = b.tur || 'YILLIK';
-  db.prepare('insert into izin (personel_id,tur,baslangic,bitis,ucretli,gun_sayisi,aciklama) values (?,?,?,?,?,?,?)')
-    .run(b.personel_id, tur, b.baslangic, b.bitis, b.ucretli ? 1 : 0, gun, b.aciklama || '');
-  const isaretlenen = izinPuantaj({ personel_id: b.personel_id, baslangic: b.baslangic, bitis: b.bitis, kod: IZIN_TUR_KODU[tur] });
-  res.json({ ok: true, gun_sayisi: gun, puantaj_kod: IZIN_TUR_KODU[tur] || '', isaretlenen });
+  const r = izinEkleStmt.run(b.personel_id, tur, aralik.baslangic, aralik.bitis, b.ucretli ? 1 : 0, aralik.gun, b.aciklama || '', 'bekliyor', req.kullanici.id, simdiIso());
+  res.json({ ok: true, id: Number(r.lastInsertRowid), gun_sayisi: aralik.gun, durum: 'bekliyor', puantaj_kod: IZIN_TUR_KODU[tur] || '', isaretlenen: 0 });
 });
+
+app.post('/api/izin/toplu', (req, res) => {
+  const b = req.body;
+  const ids = Array.isArray(b.personel_ids) ? [...new Set(b.personel_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0))] : [];
+  if (!ids.length) return res.status(400).json({ hata: 'En az bir personel seçin.' });
+  if (!b.baslangic || !b.bitis) return res.status(400).json({ hata: 'Başlangıç ve bitiş tarihi zorunlu' });
+  const aralik = izinTarihAraligi(b.baslangic, b.bitis);
+  if (aralik.hata) return res.status(400).json({ hata: aralik.hata });
+  const tur = b.tur || 'YILLIK';
+  const varMi = db.prepare('select id from personel where id=?');
+  const gecerli = ids.filter((id) => varMi.get(id));
+  if (!gecerli.length) return res.status(404).json({ hata: 'Seçilen personeller bulunamadı.' });
+  const ekle = db.prepare(`insert into izin (personel_id,tur,baslangic,bitis,ucretli,gun_sayisi,aciklama,durum,olusturan_id,olusturma_tarihi)
+    values (?,?,?,?,?,?,?,?,?,?)`);
+  db.exec('begin');
+  try {
+    for (const id of gecerli) ekle.run(id, tur, aralik.baslangic, aralik.bitis, b.ucretli ? 1 : 0, aralik.gun, b.aciklama || '', 'bekliyor', req.kullanici.id, simdiIso());
+    db.exec('commit');
+  } catch (e) { db.exec('rollback'); return res.status(400).json({ hata: e.message }); }
+  res.json({ ok: true, olusturulan: gecerli.length, atlanan: ids.length - gecerli.length, gun_sayisi: aralik.gun, durum: 'bekliyor' });
+});
+
+app.post('/api/izin/:id/onayla', sadeceAdmin, (req, res) => {
+  const kayit = db.prepare('select * from izin where id=?').get(req.params.id);
+  if (!kayit) return res.status(404).json({ hata: 'İzin kaydı bulunamadı.' });
+  if (kayit.durum !== 'bekliyor') return res.status(400).json({ hata: 'Bu izin talebi daha önce sonuçlandırılmış.' });
+  db.exec('begin');
+  try {
+    db.prepare("update izin set durum='onaylandi', onaylayan_id=?, onay_tarihi=? where id=?").run(req.kullanici.id, simdiIso(), kayit.id);
+    const isaretlenen = izinPuantaj({ personel_id: kayit.personel_id, baslangic: kayit.baslangic, bitis: kayit.bitis, kod: IZIN_TUR_KODU[kayit.tur] });
+    db.exec('commit');
+    res.json({ ok: true, durum: 'onaylandi', isaretlenen });
+  } catch (e) { db.exec('rollback'); res.status(400).json({ hata: e.message }); }
+});
+
+app.post('/api/izin/:id/reddet', sadeceAdmin, (req, res) => {
+  const kayit = db.prepare('select * from izin where id=?').get(req.params.id);
+  if (!kayit) return res.status(404).json({ hata: 'İzin kaydı bulunamadı.' });
+  if (kayit.durum !== 'bekliyor') return res.status(400).json({ hata: 'Bu izin talebi daha önce sonuçlandırılmış.' });
+  db.prepare("update izin set durum='reddedildi', onaylayan_id=?, onay_tarihi=? where id=?").run(req.kullanici.id, simdiIso(), kayit.id);
+  res.json({ ok: true, durum: 'reddedildi' });
+});
+
+app.post('/api/izin-devir', sadeceAdmin, (req, res) => {
+  const yil = Number(req.body?.yil);
+  if (!Number.isInteger(yil) || yil < 2000 || yil > 2100) return res.status(400).json({ hata: 'Geçerli bir yıl girin.' });
+  const satirlar = Array.isArray(req.body?.satirlar) ? req.body.satirlar : [];
+  if (!satirlar.length) return res.status(400).json({ hata: 'Aktarılacak satır yok.' });
+  const up = db.prepare(`insert into izin_hak (personel_id, yil, devir_gun, ek_gun, aciklama) values (?,?,?,?,?)
+    on conflict(personel_id, yil) do update set devir_gun=excluded.devir_gun, ek_gun=excluded.ek_gun, aciklama=excluded.aciklama`);
+  let adet = 0;
+  db.exec('begin');
+  try {
+    for (const s of satirlar) {
+      const devir = Number(s.devir_gun) || 0, ek = Number(s.ek_gun) || 0;
+      if (devir < 0 || ek < 0) throw new Error('Devir veya ek gün negatif olamaz.');
+      if (!db.prepare('select id from personel where id=?').get(s.personel_id)) continue;
+      up.run(s.personel_id, yil, devir, ek, s.aciklama || '');
+      adet++;
+    }
+    db.exec('commit');
+  } catch (e) { db.exec('rollback'); return res.status(400).json({ hata: e.message }); }
+  res.json({ ok: true, adet });
+});
+
 app.delete('/api/izin/:id', (req, res) => {
   const kayit = db.prepare('select * from izin where id=?').get(req.params.id);
-  if (!kayit) return res.json({ ok: true });
-  db.prepare('delete from izin where id=?').run(kayit.id);
-  const silinen = izinPuantaj({ personel_id: kayit.personel_id, baslangic: kayit.baslangic, bitis: kayit.bitis, kod: IZIN_TUR_KODU[kayit.tur], kaldir: true });
-  res.json({ ok: true, silinen });
+  if (!kayit) return res.json({ ok: true, silinen: 0 });
+  const admin = req.kullanici.yetki === 'admin';
+  if (!admin && !(kayit.durum === 'bekliyor' && kayit.olusturan_id === req.kullanici.id)) return res.status(403).json({ hata: 'Onaylanmış izinleri yalnızca yönetici silebilir.' });
+  db.exec('begin');
+  try {
+    db.prepare('delete from izin where id=?').run(kayit.id);
+    const silinen = kayit.durum === 'onaylandi' ? izinPuantaj({ personel_id: kayit.personel_id, baslangic: kayit.baslangic, bitis: kayit.bitis, kod: IZIN_TUR_KODU[kayit.tur], kaldir: true }) : 0;
+    db.exec('commit');
+    res.json({ ok: true, silinen });
+  } catch (e) { db.exec('rollback'); res.status(400).json({ hata: e.message }); }
+});
+
+/* ---------- raporlar (CSV / Excel / PDF) ---------- */
+const RAPOR_AYLARI = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+const depAd = (p) => `${p.departman_kod ? p.departman_kod + ' - ' : ''}${p.departman_adi || ''}`.trim();
+const raporYilAy = (req) => {
+  const simdi = new Date();
+  const yil = req.query.yil === undefined ? simdi.getFullYear() : Number(req.query.yil);
+  const ay = req.query.ay === undefined ? simdi.getMonth() + 1 : Number(req.query.ay);
+  if (!Number.isInteger(yil) || yil < 2000 || yil > 2100 || !Number.isInteger(ay) || ay < 1 || ay > 12) return null;
+  return { yil, ay };
+};
+function raporAltSatiri(yil, ay, sube_id, ek = '') {
+  const firma = db.prepare('select adi from firma limit 1').get()?.adi || '';
+  const sube = Number(sube_id) > 0 ? (db.prepare('select adi from sube where id=?').get(Number(sube_id))?.adi || 'Tüm şubeler') : 'Tüm şubeler';
+  return [firma, `${RAPOR_AYLARI[ay - 1]} ${yil}`, sube, ek].filter(Boolean).join(' · ');
+}
+function toplamSatiriYap(kolonlar, satirlar, etiket = 'TOPLAM') {
+  const out = {};
+  const ilkMetin = kolonlar.find((k) => !k.tip);
+  if (ilkMetin) out[ilkMetin.anahtar] = etiket;
+  for (const k of kolonlar) {
+    if (!k.toplam || !k.tip) continue;
+    out[k.anahtar] = Math.round(satirlar.reduce((t, s) => t + (Number(s[k.anahtar]) || 0), 0) * 100) / 100;
+  }
+  return out;
+}
+
+function puantajVerisiGetir(yil, ay, sube_id) {
+  const personeller = db.prepare(`select p.id, p.ad_soyad, p.sicil, p.tc_no, p.cinsiyet, p.giris_tarihi, p.cikis_tarihi, p.net_maas, p.durum,
+      p.gunluk_calisma_saati, d.adi departman_adi, d.kod departman_kod from personel p left join departman d on d.id=p.departman_id
+      where (?=0 or p.sube_id=?) ${DONEM_KOSULU} order by d.kod, p.ad_soyad`).all(sube_id || 0, sube_id || 0, donemSonu(yil, ay), donemBasi(yil, ay));
+  const hucreler = db.prepare(`select * from puantaj_gun where yil=? and ay=? and personel_id in (${personeller.map(() => '?').join(',') || 'null'})`)
+    .all(yil, ay, ...personeller.map((p) => p.id));
+  const harita = {};
+  for (const h of hucreler) (harita[h.personel_id] ||= {})[h.gun] = h;
+  return { personeller, hucreler: harita };
+}
+
+const PUANTAJ_BASE_KOLONLARI = [
+  { anahtar: 'ad_soyad', baslik: 'Personel', genislik: 25 },
+  { anahtar: 'sicil', baslik: 'Sicil', genislik: 10 },
+  { anahtar: 'departman', baslik: 'Departman', genislik: 16 },
+];
+const PUANTAJ_OZET_KOLONLARI = [
+  ['puantajGunu', 'P.Gün'], ['calisilan', 'Çalışılan'], ['haftaTatili', 'Hafta Tatili'], ['bayram', 'Bayram'],
+  ['yillik', 'Yıllık İzin'], ['rapor', 'Rapor'], ['ucretsiz', 'Ücretsiz'], ['devamsiz', 'Devamsız'], ['mazeret', 'Mazeret'],
+  ['eksikGun', 'Eksik Gün'], ['eksikSaat', 'Eksik Saat'], ['fm1', 'FM1'], ['fm2', 'FM2'], ['bayramSaat', 'Bayram Mesai'],
+].map(([anahtar, baslik]) => ({ anahtar, baslik, genislik: 8, tip: 'sayi', toplam: true }));
+function puantajKolonlari(gunSayisi, pdf = false) {
+  const gunler = pdf ? [] : Array.from({ length: gunSayisi }, (_, i) => ({ anahtar: 'g_' + (i + 1), baslik: String(i + 1), genislik: 4.2 }));
+  return [...PUANTAJ_BASE_KOLONLARI, ...gunler, ...PUANTAJ_OZET_KOLONLARI];
+}
+function raporPuantajSatirlari(data) {
+  const gunSayisi = new Date(data.yil, data.ay, 0).getDate();
+  return data.personeller.map((p) => {
+    const h = data.hucreler[p.id] || {};
+    const oz = gunOzeti(Object.values(h));
+    const row = { ad_soyad: p.ad_soyad, sicil: p.sicil || '', departman: depAd(p), ...oz };
+    for (let g = 1; g <= gunSayisi; g++) row['g_' + g] = h[g]?.durum || '';
+    return row;
+  });
+}
+
+function bordroKolonlari(profil, pdf = false) {
+  const base = [
+    { anahtar: 'ad_soyad', baslik: 'Personel', genislik: 24 },
+    { anahtar: 'sicil', baslik: 'Sicil', genislik: 9 },
+    { anahtar: 'departman', baslik: 'Departman', genislik: 15 },
+  ];
+  const k = (anahtar, baslik, genislik, tip = 'para', toplam = true) => ({ anahtar, baslik, genislik, tip, toplam });
+  const ortak = [k('baz_tutar', 'Baz Tutar', 12), { anahtar: 'gun', baslik: 'Gün (P/Ç)', genislik: 9 }, k('mesai', 'Mesai sa', 8, 'sayi'), k('ek_odeme_toplam', 'Ek Ödeme', 11), k('kesinti_toplam', 'Kesinti', 11), k('avans_toplam', 'Avans', 11), k('hakedis', 'Hakediş', 12)];
+  if (profil === 'resmi') {
+    const temel = [k('sgk_isci', 'SGK İşçi', 11), k('issizlik', 'İşsizlik', 9), k('gelir_vergisi', 'Gelir Vergisi', 11), k('damga_vergisi', 'Damga', 9), k('bes_tutari', 'BES', 9), k('net_odenecek', 'Net Hak Ediş', 13), k('banka_odenecek', 'Banka', 12), k('isveren_maliyet', 'İşveren Maliyeti', 13)];
+    if (pdf) return [...base, ...ortak, ...temel];
+    return [...base, ...ortak.slice(0, 7), k('brut_sgk_matrahi', 'SGK Matrahı', 12), ...temel.slice(0, 2), k('gv_matrahi', 'GV Matrahı', 12), k('gelir_vergisi_istisnasi', 'GV İstisnası', 11), temel[2], k('damga_vergisi_istisnasi', 'Damga İstisnası', 11), temel[3], temel[4], k('agi_tutari', 'AGI', 9), k('prim_gun', 'Prim Günü', 9, 'sayi'), temel[5], temel[6], temel[7]];
+  }
+  return [...base, ...ortak, k('net_odenecek', 'Net Ödenen', 13), k('elden_odenecek', 'Elden Kalan', 13)];
+}
+function raporBordroSatirlari(rows) {
+  return rows.map((r) => ({ ...r, ad_soyad: r.ad_soyad, sicil: r.sicil || '', departman: depAd(r), gun: `${r.puantaj_gunu}/${r.calisilan_gun}`, mesai: Math.round(((+r.fm1_saat || 0) + (+r.fm2_saat || 0) + (+r.bayram_saat || 0)) * 100) / 100 }));
+}
+function raporBordroSorgu(yil, ay, profil, sube_id) {
+  return db.prepare(`select b.*, p.ad_soyad, p.sicil, p.tc_no, p.iban, p.net_maas, p.brut_maas, p.giris_tarihi, p.cikis_tarihi,
+      p.gunluk_calisma_saati, p.cinsiyet, d.kod departman_kod, d.adi departman_adi, m.adi meslek_adi
+    from bordro b join personel p on p.id=b.personel_id
+    left join departman d on d.id=p.departman_id left join meslek m on m.id=p.meslek_id
+    where b.yil=? and b.ay=? and b.profil=? and (?=0 or p.sube_id=?) order by d.kod, p.ad_soyad`).all(yil, ay, profil, sube_id || 0, sube_id || 0);
+}
+
+async function raporGonder(res, format, dosyaTemeli, rapor) {
+  format = String(format || 'xlsx').toLowerCase();
+  if (format === 'csv') {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${dosyaTemeli}.csv"`);
+    return res.end(raporCsv(rapor));
+  }
+  if (format === 'xlsx') {
+    const buf = await raporXlsx({ ...rapor, sayfaAdi: rapor.sayfaAdi || 'Rapor' });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${dosyaTemeli}.xlsx"`);
+    return res.end(buf);
+  }
+  if (format === 'pdf') {
+    const buf = await raporPdf(rapor);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${dosyaTemeli}.pdf"`);
+    return res.end(buf);
+  }
+  return res.status(400).json({ hata: 'Desteklenmeyen rapor biçimi. format=csv, xlsx veya pdf olmalı.' });
+}
+
+app.get('/api/rapor/puantaj', async (req, res) => {
+  try {
+    const d = raporYilAy(req); if (!d) return res.status(400).json({ hata: 'Geçerli yıl ve ay girin.' });
+    const sube_id = Number(req.query.sube_id) || 0;
+    const fmt = String(req.query.format || 'xlsx').toLowerCase();
+    if (!['csv', 'xlsx', 'pdf'].includes(fmt)) return res.status(400).json({ hata: 'Desteklenmeyen rapor biçimi.' });
+    const data = { ...puantajVerisiGetir(d.yil, d.ay, sube_id), ...d };
+    const gunSayisi = new Date(d.yil, d.ay, 0).getDate();
+    const kolonlar = puantajKolonlari(gunSayisi, fmt === 'pdf');
+    const satirlar = raporPuantajSatirlari(data);
+    const toplamSatiri = toplamSatiriYap(kolonlar, satirlar);
+    const baslik = fmt === 'pdf' ? 'Puantaj Özet Raporu' : 'Puantaj Raporu';
+    const rapor = { baslik, altBaslik: raporAltSatiri(d.yil, d.ay, sube_id, `${satirlar.length} personel`), kolonlar, satirlar, toplamSatiri,
+      dipnot: fmt === 'pdf' ? 'Gün gün puantaj matrisi için Excel veya CSV çıktısını kullanın. Bu rapor bilgilendirme amaçlıdır.' : '', sayfaAdi: 'Puantaj' };
+    await raporGonder(res, fmt, `DMR-Personel-Puantaj-${d.yil}-${pad2(d.ay)}`, rapor);
+  } catch (e) { console.error('Puantaj raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
+});
+
+app.get('/api/rapor/bordro', async (req, res) => {
+  try {
+    const d = raporYilAy(req); if (!d) return res.status(400).json({ hata: 'Geçerli yıl ve ay girin.' });
+    const sube_id = Number(req.query.sube_id) || 0;
+    const profil = req.query.profil === 'resmi' ? 'resmi' : 'net';
+    const fmt = String(req.query.format || 'xlsx').toLowerCase();
+    if (!['csv', 'xlsx', 'pdf'].includes(fmt)) return res.status(400).json({ hata: 'Desteklenmeyen rapor biçimi.' });
+    const rows = raporBordroSorgu(d.yil, d.ay, profil, sube_id);
+    const kolonlar = bordroKolonlari(profil, fmt === 'pdf');
+    const satirlar = raporBordroSatirlari(rows);
+    const toplamSatiri = toplamSatiriYap(kolonlar, satirlar);
+    const ad = profil === 'resmi' ? 'Resmî Bordro Raporu' : 'Gayrı Resmî Bordro Raporu';
+    const rapor = { baslik: ad, altBaslik: raporAltSatiri(d.yil, d.ay, sube_id, `${satirlar.length} personel`), kolonlar, satirlar, toplamSatiri,
+      dipnot: profil === 'resmi'
+        ? 'Bu rapor DMR-Personel tarafından üretilmiştir. Resmî bordro ve beyan öncesinde güncel mevzuatı ve parametreleri yetkili uzmanınıza doğrulatın.'
+        : 'Gayrı resmî bordro resmî beyan yerine geçmez; yalnızca dahili net hesaplamadır.', sayfaAdi: profil === 'resmi' ? 'Resmi Bordro' : 'Gayri Resmi Bordro' };
+    await raporGonder(res, fmt, `DMR-Personel-Bordro-${profil === 'resmi' ? 'Resmi' : 'Gayri-Resmi'}-${d.yil}-${pad2(d.ay)}`, rapor);
+  } catch (e) { console.error('Bordro raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
+});
+
+app.get('/api/rapor/personel', async (req, res) => {
+  try {
+    const sube_id = Number(req.query.sube_id) || 0;
+    const durum = req.query.durum === undefined ? '' : String(req.query.durum);
+    const fmt = String(req.query.format || 'xlsx').toLowerCase();
+    if (!['csv', 'xlsx'].includes(fmt)) return res.status(400).json({ hata: 'Personel raporu için format=csv veya xlsx kullanın.' });
+    const rows = db.prepare(`select p.*, d.adi departman_adi, d.kod departman_kod, m.adi meslek_adi, s.adi sube_adi
+      from personel p left join departman d on d.id=p.departman_id left join meslek m on m.id=p.meslek_id left join sube s on s.id=p.sube_id
+      where (?=0 or p.sube_id=?) and (?='' or p.durum=?) order by d.kod, p.ad_soyad`).all(sube_id, sube_id, durum, durum);
+    const kolonlar = [
+      { anahtar: 'id', baslik: 'P.N', genislik: 7, tip: 'sayi' }, { anahtar: 'ad_soyad', baslik: 'Adı Soyadı', genislik: 26 }, { anahtar: 'sicil', baslik: 'Sicil', genislik: 11 },
+      { anahtar: 'tc_no', baslik: 'TC No', genislik: 14 }, { anahtar: 'departman', baslik: 'Departman', genislik: 18 }, { anahtar: 'meslek', baslik: 'Meslek', genislik: 16 },
+      { anahtar: 'giris_tarihi', baslik: 'İşe Giriş', genislik: 12 }, { anahtar: 'cikis_tarihi', baslik: 'İşten Çıkış', genislik: 12 },
+      { anahtar: 'net_maas', baslik: 'Net Maaş', genislik: 13, tip: 'para' }, { anahtar: 'brut_maas', baslik: 'Brüt Maaş', genislik: 13, tip: 'para' },
+      { anahtar: 'telefon', baslik: 'Telefon', genislik: 16 }, { anahtar: 'iban', baslik: 'IBAN', genislik: 28 }, { anahtar: 'durum', baslik: 'Durum', genislik: 11 },
+    ];
+    const satirlar = rows.map((p) => ({ ...p, departman: depAd(p), meslek: p.meslek_adi || '', durum: p.durum === 'calisan' ? 'Çalışıyor' : 'İşten Ayrıldı' }));
+    const rapor = { baslik: 'Personel Listesi', altBaslik: [db.prepare('select adi from firma limit 1').get()?.adi || '', sube_id ? (db.prepare('select adi from sube where id=?').get(sube_id)?.adi || '') : 'Tüm şubeler', `${satirlar.length} personel`].filter(Boolean).join(' · '), kolonlar, satirlar, sayfaAdi: 'Personel' };
+    const dosya = `DMR-Personel-Personel-${durum || 'Tumu'}`;
+    await raporGonder(res, fmt, dosya, rapor);
+  } catch (e) { console.error('Personel raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
+});
+
+app.get('/api/rapor/izin', async (req, res) => {
+  try {
+    const d = raporYilAy(req); if (!d) return res.status(400).json({ hata: 'Geçerli yıl ve ay girin.' });
+    const sube_id = Number(req.query.sube_id) || 0;
+    const fmt = String(req.query.format || 'xlsx').toLowerCase();
+    if (!['csv', 'xlsx', 'pdf'].includes(fmt)) return res.status(400).json({ hata: 'Desteklenmeyen rapor biçimi.' });
+    const rows = db.prepare(`select i.*, p.ad_soyad, p.sicil, s.adi sube_adi, ok.ad_soyad olusturan_ad, onk.ad_soyad onaylayan_ad
+      from izin i join personel p on p.id=i.personel_id left join sube s on s.id=p.sube_id
+      left join kullanici ok on ok.id=i.olusturan_id left join kullanici onk on onk.id=i.onaylayan_id
+      where (?=0 or p.sube_id=?) and i.bitis>=? and i.baslangic<=? order by p.ad_soyad, i.baslangic`).all(sube_id, sube_id, donemBasi(d.yil, d.ay), donemSonu(d.yil, d.ay));
+    const durumAd = { bekliyor: 'Onay bekliyor', onaylandi: 'Onaylandı', reddedildi: 'Reddedildi' };
+    const kolonlar = [
+      { anahtar: 'ad_soyad', baslik: 'Personel', genislik: 24 }, { anahtar: 'sicil', baslik: 'Sicil', genislik: 10 }, { anahtar: 'sube_adi', baslik: 'Şube', genislik: 13 },
+      { anahtar: 'tur', baslik: 'Tür', genislik: 13 }, { anahtar: 'baslangic', baslik: 'Başlangıç', genislik: 11 }, { anahtar: 'bitis', baslik: 'Bitiş', genislik: 11 },
+      { anahtar: 'gun_sayisi', baslik: 'Gün', genislik: 7, tip: 'sayi', toplam: true }, { anahtar: 'ucretli_ad', baslik: 'Ücretli', genislik: 8 }, { anahtar: 'durum_ad', baslik: 'Durum', genislik: 13 },
+      { anahtar: 'olusturan_ad', baslik: 'Talep Eden', genislik: 16 }, { anahtar: 'onaylayan_ad', baslik: 'Onaylayan', genislik: 16 }, { anahtar: 'aciklama', baslik: 'Açıklama', genislik: 24 },
+    ];
+    const satirlar = rows.map((r) => ({ ...r, ucretli_ad: r.ucretli ? 'Evet' : 'Hayır', durum_ad: durumAd[r.durum] || r.durum, olusturan_ad: r.olusturan_ad || '—', onaylayan_ad: r.onaylayan_ad || '—' }));
+    const rapor = { baslik: 'İzin Raporu', altBaslik: raporAltSatiri(d.yil, d.ay, sube_id, `${satirlar.length} kayıt`), kolonlar, satirlar, toplamSatiri: toplamSatiriYap(kolonlar, satirlar), sayfaAdi: 'Izinler' };
+    await raporGonder(res, fmt, `DMR-Personel-Izin-${d.yil}-${pad2(d.ay)}`, rapor);
+  } catch (e) { console.error('İzin raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
 });
 
 app.listen(PORT, '0.0.0.0', () => console.log(`DMR-Personel  http://localhost:${PORT}\nVeri klasörü: ${DATA_YOLU}`))

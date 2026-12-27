@@ -102,8 +102,35 @@ CREATE TABLE IF NOT EXISTS izin (
   bitis TEXT NOT NULL,
   ucretli INTEGER DEFAULT 1,
   gun_sayisi REAL DEFAULT 0,
-  aciklama TEXT DEFAULT ''
+  aciklama TEXT DEFAULT '',
+  durum TEXT DEFAULT 'onaylandi',
+  olusturan_id INTEGER,
+  olusturma_tarihi TEXT DEFAULT '',
+  onaylayan_id INTEGER,
+  onay_tarihi TEXT DEFAULT ''
 );
+-- Yıllık izin hakkına yıl bazında eklenen devir / ek günler.
+CREATE TABLE IF NOT EXISTS izin_hak (
+  personel_id INTEGER NOT NULL REFERENCES personel(id) ON DELETE CASCADE,
+  yil INTEGER NOT NULL,
+  devir_gun REAL DEFAULT 0,
+  ek_gun REAL DEFAULT 0,
+  aciklama TEXT DEFAULT '',
+  PRIMARY KEY(personel_id, yil)
+);
+
+-- Personel kartındaki ücret değişikliklerinin geçmişi.
+CREATE TABLE IF NOT EXISTS ucret_gecmisi (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  personel_id INTEGER NOT NULL REFERENCES personel(id) ON DELETE CASCADE,
+  gecerlilik_tarihi TEXT DEFAULT '',
+  net_maas REAL DEFAULT 0,
+  brut_maas REAL DEFAULT 0,
+  kaynak TEXT DEFAULT '',
+  aciklama TEXT DEFAULT '',
+  olusturma_tarihi TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_ucret_personel ON ucret_gecmisi(personel_id, gecerlilik_tarihi);
 
 CREATE TABLE IF NOT EXISTS ek_odeme (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,4 +207,4 @@ CREATE TABLE IF NOT EXISTS bordro (
 );
 CREATE INDEX IF NOT EXISTS ix_bordro_donem ON bordro(yil, ay, profil);
 
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;

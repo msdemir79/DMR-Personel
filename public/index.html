@@ -43,7 +43,7 @@
     </label>
     <button type="submit" class="btn birincil genisButon" id="btnGiris">Giriş yap</button>
     <div id="loginHata" class="formHata" role="alert"></div>
-    <small class="loginDip">Yerel ağ · SQLite · v2.0</small>
+    <small class="loginDip">Yerel ağ · SQLite · v2.1</small>
   </form>
 </div>
 
@@ -62,6 +62,7 @@
       <button type="button" class="navItem" data-view="izin"><svg class="ico"><use href="#ico-sun"/></svg>İzinler</button>
       <button type="button" class="navItem" data-view="bordro"><svg class="ico"><use href="#ico-wallet"/></svg>Bordro</button>
       <span class="menuBaslik ikinci">YÖNETİM</span>
+      <button type="button" class="navItem" data-view="onay" id="navOnay" hidden><svg class="ico"><use href="#ico-check"/></svg>İzin Onayları <span class="navRozet" id="onayRozet" hidden>0</span></button>
       <button type="button" class="navItem" data-view="kidem"><svg class="ico"><use href="#ico-award"/></svg>Kıdem / İhbar</button>
       <button type="button" class="navItem" data-view="ayar"><svg class="ico"><use href="#ico-sliders"/></svg>Ayarlar</button>
     </nav>
@@ -127,7 +128,11 @@
             <h2>Personel kadrosu</h2>
             <p>Çalışan ve işten ayrılan personelin kimlik, iletişim ve ücret bilgileri.</p>
           </div>
-          <button type="button" class="btn birincil js-yeni-personel"><svg class="ico"><use href="#ico-plus"/></svg>Yeni Personel</button>
+          <div class="baslikEylem">
+            <button type="button" class="btn" id="btnPersonelCsv" title="Personel listesini CSV indir">CSV</button>
+            <button type="button" class="btn" id="btnPersonelXlsx" title="Personel listesini Excel indir">Excel</button>
+            <button type="button" class="btn birincil js-yeni-personel"><svg class="ico"><use href="#ico-plus"/></svg>Yeni Personel</button>
+          </div>
         </div>
         <div class="aracSatiri">
           <div class="aramaKutu"><svg class="ico"><use href="#ico-search"/></svg><input id="inpPersonelAra" placeholder="Ad, sicil, departman veya telefon ara…" aria-label="Personel ara"></div>
@@ -139,6 +144,15 @@
         <div class="kart tabloKart">
           <div class="tabloSar"><table id="tabloPersonel" class="veri"></table></div>
         </div>
+      </section>
+
+      <!-- PERSONEL DETAY -->
+      <section id="viewPersonelDetay" class="view" hidden>
+        <div class="detayUstSatir">
+          <button type="button" class="btn" id="btnDetayGeri">← Personel listesi</button>
+          <button type="button" class="btn birincil" id="btnDetayDuzenle">Personeli Düzenle</button>
+        </div>
+        <div id="detayIcerik"></div>
       </section>
 
       <!-- PUANTAJ -->
@@ -154,6 +168,20 @@
           </div>
         </div>
         <div id="puantajOzet" class="miniOzet"></div>
+        <div class="aracSatiri pusulaArac">
+          <div class="btnGrup">
+            <span class="grupEtiket">Hızlı işlem:</span>
+            <button type="button" class="btn mini" id="btnPuantajIsGunu" title="Hafta içi boş günler C, hafta sonu boş günler T olur">İş günlerini doldur</button>
+            <button type="button" class="btn mini" id="btnPuantajBosC" title="Hangi gün olduğuna bakmadan tüm boş hücreleri C yapar">Boşları C yap</button>
+            <button type="button" class="btn mini" id="btnTopluIzin" title="Seçilen personellere aynı tarih aralığı için toplu izin talebi oluşturur">Toplu izin</button>
+          </div>
+          <div class="btnGrup">
+            <span class="grupEtiket">Dışa aktar:</span>
+            <button type="button" class="btn mini" id="btnPuantajCsv">CSV</button>
+            <button type="button" class="btn mini" id="btnPuantajXlsx">Excel</button>
+            <button type="button" class="btn mini" id="btnPuantajPdf">PDF</button>
+          </div>
+        </div>
         <div class="kart tabloKart">
           <div class="tabloSar puantajSar"><table id="tabloPuantaj" class="veri puantaj"></table></div>
           <div id="puantajLegend" class="legend"></div>
@@ -167,7 +195,13 @@
             <h2>İzin yönetimi</h2>
             <p>Yıllık izin hakları, kullanılan günler ve dönemle kesişen izin kayıtları.</p>
           </div>
-          <button type="button" id="btnIzinEkle" class="btn birincil"><svg class="ico"><use href="#ico-plus"/></svg>İzin Kaydı Ekle</button>
+          <div class="baslikEylem">
+            <button type="button" class="btn" id="btnTopluIzin2">Toplu İzin</button>
+            <button type="button" class="btn" id="btnIzinDevri">İzin Devri</button>
+            <button type="button" class="btn" id="btnIzinCsv">CSV</button>
+            <button type="button" class="btn" id="btnIzinXlsx">Excel</button>
+            <button type="button" id="btnIzinEkle" class="btn birincil"><svg class="ico"><use href="#ico-plus"/></svg>İzin Kaydı Ekle</button>
+          </div>
         </div>
         <div class="kart">
           <div class="kartBaslik"><h3>Yıllık İzin Bakiyesi</h3><span class="minik" id="bakiyeYil"></span></div>
@@ -194,6 +228,15 @@
           </div>
         </div>
         <div id="bordroAyarUyari" class="uyariKart" hidden></div>
+        <div class="aracSatiri pusulaArac">
+          <div class="btnGrup">
+            <span class="grupEtiket">Dışa aktar:</span>
+            <button type="button" class="btn mini" id="btnBordroCsv">CSV</button>
+            <button type="button" class="btn mini" id="btnBordroXlsx">Excel</button>
+            <button type="button" class="btn mini" id="btnBordroPdf">PDF</button>
+          </div>
+          <span class="minik">Seçili bordro türü ve döneme göre indirilir.</span>
+        </div>
         <div id="bordroOzet" class="ozetKartlar"></div>
         <div class="kart tabloKart">
           <div class="tabloSar"><table id="tabloBordro" class="veri bordroTablo"></table></div>
@@ -216,6 +259,24 @@
         <div id="kidemUyari" class="uyariKart"></div>
         <div class="kart tabloKart">
           <div class="tabloSar"><table id="tabloKidem" class="veri"></table></div>
+        </div>
+      </section>
+
+      <!-- İZİN ONAYLARI -->
+      <section id="viewOnay" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>İzin onayları</h2>
+            <p>Bekleyen izin taleplerini inceleyin. Onaylanan izinler personelin puantajına işlenir; reddedilen talepler puantajı değiştirmez.</p>
+          </div>
+          <div class="baslikEylem">
+            <button type="button" class="btn" id="btnOnaySeciliOnayla">Seçilenleri Onayla</button>
+            <button type="button" class="btn tehlike" id="btnOnaySeciliReddet">Seçilenleri Reddet</button>
+          </div>
+        </div>
+        <div id="onayOzet" class="miniOzet"></div>
+        <div class="kart tabloKart">
+          <div class="tabloSar"><table id="tabloOnay" class="veri"></table></div>
         </div>
       </section>
 
@@ -270,6 +331,7 @@
 
 <div id="yazdirma" class="yazdirma" aria-hidden="true"></div>
 <div id="modalSar" class="modalSar" hidden><div class="modal" id="modalGovde" role="dialog" aria-modal="true"></div></div>
+<div id="sagMenu" class="sagMenu" role="menu" hidden></div>
 <div id="bildirim" class="bildirim" role="status" hidden></div>
 <script src="app.js"></script>
 </body>

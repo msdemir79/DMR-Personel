@@ -53,30 +53,55 @@ export const AYAR_ETIKETLERI = Object.fromEntries(AYAR_VARSAYILANLARI.map(([anah
 
 // Var olan veritabanlarına sonradan eklenen bordro kolonları. Şema CREATE TABLE IF NOT EXISTS
 // çalıştırıldığı için eski tablolar kendiliğinden değişmez; bu liste ALTER TABLE ile tamamlar.
-const BORDRO_EK_KOLONLARI = {
-  gv_matrahi: 'REAL DEFAULT 0',
-  asgari_gv_matrahi: 'REAL DEFAULT 0',
-  gelir_vergisi_istisnasi: 'REAL DEFAULT 0',
-  damga_vergisi_istisnasi: 'REAL DEFAULT 0',
-  isveren_sgk: 'REAL DEFAULT 0',
-  isveren_issizlik: 'REAL DEFAULT 0',
-  isveren_maliyet: 'REAL DEFAULT 0',
+const EK_KOLONLAR = {
+  bordro: {
+    gv_matrahi: 'REAL DEFAULT 0',
+    asgari_gv_matrahi: 'REAL DEFAULT 0',
+    gelir_vergisi_istisnasi: 'REAL DEFAULT 0',
+    damga_vergisi_istisnasi: 'REAL DEFAULT 0',
+    isveren_sgk: 'REAL DEFAULT 0',
+    isveren_issizlik: 'REAL DEFAULT 0',
+    isveren_maliyet: 'REAL DEFAULT 0',
+  },
+  izin: {
+    durum: "TEXT DEFAULT 'onaylandi'",
+    olusturan_id: 'INTEGER',
+    olusturma_tarihi: "TEXT DEFAULT ''",
+    onaylayan_id: 'INTEGER',
+    onay_tarihi: "TEXT DEFAULT ''",
+  },
 };
 
 function migrate(db) {
-  const kolonlar = new Set(db.prepare('PRAGMA table_info(bordro)').all().map((r) => r.name));
-  let eklendi = false;
-  for (const [ad, tanim] of Object.entries(BORDRO_EK_KOLONLARI)) {
-    if (kolonlar.has(ad)) continue;
-    db.exec(`ALTER TABLE bordro ADD COLUMN ${ad} ${tanim}`);
-    eklendi = true;
+  const eklenen = {};
+  for (const [tablo, kolonlarTanimi] of Object.entries(EK_KOLONLAR)) {
+    const kolonlar = new Set(db.prepare(`PRAGMA table_info(${tablo})`).all().map((r) => r.name));
+    eklenen[tablo] = false;
+    for (const [ad, tanim] of Object.entries(kolonlarTanimi)) {
+      if (kolonlar.has(ad)) continue;
+      db.exec(`ALTER TABLE ${tablo} ADD COLUMN ${ad} ${tanim}`);
+      eklenen[tablo] = true;
+    }
   }
+  db.exec('CREATE INDEX IF NOT EXISTS ix_izin_personel ON izin(personel_id, durum, baslangic)');
   // Eski sürümde hesaplanmış resmî satırlarda gelir vergisi matrahı, tutulan SGK matrahından türetilebilir.
-  if (eklendi) {
+  if (eklenen.bordro) {
     db.exec(`UPDATE bordro SET gv_matrahi = max(0, brut_sgk_matrahi - sgk_isci - issizlik)
       WHERE profil = 'resmi' AND ifnull(gv_matrahi, 0) = 0 AND brut_sgk_matrahi > 0`);
   }
-  db.exec('PRAGMA user_version = 2');
+  // Bu sürümden önce eklenen izinler onaylanmış kabul edilir.
+  db.exec("UPDATE izin SET durum='onaylandi' WHERE durum IS NULL OR trim(durum)=''");
+  // Ücret geçmişi boş olan mevcut personel için başlangıç kaydı üret.
+  const gecmisiOlmayan = db.prepare(`SELECT p.id, p.net_maas, p.brut_maas, p.giris_tarihi FROM personel p
+    WHERE (coalesce(p.net_maas, 0) <> 0 OR coalesce(p.brut_maas, 0) <> 0)
+      AND NOT EXISTS (SELECT 1 FROM ucret_gecmisi u WHERE u.personel_id = p.id)`).all();
+  if (gecmisiOlmayan.length) {
+    const ins = db.prepare(`INSERT INTO ucret_gecmisi (personel_id, gecerlilik_tarihi, net_maas, brut_maas, kaynak, aciklama, olusturma_tarihi)
+      VALUES (?,?,?,?,?,?,?)`);
+    const simdi = new Date().toISOString();
+    for (const p of gecmisiOlmayan) ins.run(p.id, p.giris_tarihi || simdi.slice(0, 10), p.net_maas || 0, p.brut_maas || 0, 'Başlangıç kaydı', 'Mevcut ücret bilgisi', simdi);
+  }
+  db.exec('PRAGMA user_version = 3');
 }
 
 export function openDb(dataDir) {
