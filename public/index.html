@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>DMR-Personel</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg class="svgDepo" aria-hidden="true" focusable="false">
+  <symbol id="ico-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="ico-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5.2a3.4 3.4 0 0 1 0 6.6M17.8 14.3c2.2.7 3.7 2.4 3.7 5.7"/></symbol>
+  <symbol id="ico-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7.5 14h2M11 14h2M14.5 14h2M7.5 17.5h2M11 17.5h2"/></symbol>
+  <symbol id="ico-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="ico-wallet" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M16 13.5h5"/><circle cx="16.5" cy="13.5" r="1"/></symbol>
+  <symbol id="ico-award" viewBox="0 0 24 24"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.8 7 5.3-3 5.3 3-1.8-7"/></symbol>
+  <symbol id="ico-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="ico-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="ico-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 8.2A7 7 0 0 1 18.7 7M17.9 15.8A7 7 0 0 1 5.3 17"/></symbol>
+  <symbol id="ico-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5"/><rect x="5" y="8" width="14" height="9" rx="2"/><rect x="7" y="14" width="10" height="7"/><path d="M17 11h.01"/></symbol>
+  <symbol id="ico-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+  <symbol id="ico-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="ico-logout" viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M14 8l4 4-4 4M18 12H9"/></symbol>
+  <symbol id="ico-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 4l3 3M14 6l2 2"/></symbol>
+  <symbol id="ico-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="ico-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="ico-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+  <symbol id="ico-coins" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></symbol>
+</svg>
+
+<div id="giris" class="login">
+  <form id="loginForm" class="loginCard" autocomplete="on">
+    <div class="loginMark">DMR</div>
+    <h1>DMR-Personel</h1>
+    <p>Personel, puantaj ve bordro yönetimi</p>
+    <label>Kullanıcı adı
+      <input name="kullanici_adi" placeholder="Kullanıcı adınız" autocomplete="username" autofocus>
+    </label>
+    <label>Parola
+      <input name="sifre" type="password" placeholder="Parolanız" autocomplete="current-password">
+    </label>
+    <button type="submit" class="btn birincil genisButon" id="btnGiris">Giriş yap</button>
+    <div id="loginHata" class="formHata" role="alert"></div>
+    <small class="loginDip">Yerel ağ · SQLite · v2.0</small>
+  </form>
+</div>
+
+<div id="uygulama" class="app" hidden>
+  <div class="mobilFon" id="mobilFon"></div>
+  <aside class="sidebar" id="sidebar" aria-label="Ana menü">
+    <div class="marka">
+      <span class="markaLogo">D</span>
+      <span><strong>DMR-Personel</strong><small>İnsan Kaynakları &amp; Bordro</small></span>
+    </div>
+    <nav id="anaMenu" class="menu">
+      <span class="menuBaslik">ÇALIŞMA ALANI</span>
+      <button type="button" class="navItem" data-view="dashboard"><svg class="ico"><use href="#ico-grid"/></svg>Genel Bakış</button>
+      <button type="button" class="navItem" data-view="personel"><svg class="ico"><use href="#ico-users"/></svg>Personel</button>
+      <button type="button" class="navItem" data-view="puantaj"><svg class="ico"><use href="#ico-calendar"/></svg>Puantaj</button>
+      <button type="button" class="navItem" data-view="izin"><svg class="ico"><use href="#ico-sun"/></svg>İzinler</button>
+      <button type="button" class="navItem" data-view="bordro"><svg class="ico"><use href="#ico-wallet"/></svg>Bordro</button>
+      <span class="menuBaslik ikinci">YÖNETİM</span>
+      <button type="button" class="navItem" data-view="kidem"><svg class="ico"><use href="#ico-award"/></svg>Kıdem / İhbar</button>
+      <button type="button" class="navItem" data-view="ayar"><svg class="ico"><use href="#ico-sliders"/></svg>Ayarlar</button>
+    </nav>
+    <div class="sidebarAlt">
+      <div class="kullaniciKutu">
+        <span class="avatar" id="kullaniciAvatar">?</span>
+        <span><strong id="kullaniciAdi">—</strong><small id="kullaniciRol"></small></span>
+      </div>
+      <div class="sidebarButonlar">
+        <button type="button" class="yanButon" id="btnSifre"><svg class="ico"><use href="#ico-key"/></svg>Parola Değiştir</button>
+        <button type="button" class="yanButon" id="btnCikis"><svg class="ico"><use href="#ico-logout"/></svg>Çıkış</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="anaBolum">
+    <header class="topbar">
+      <button type="button" class="mobilMenu" id="btnMenu" aria-label="Menüyü aç/kapat"><svg class="ico"><use href="#ico-menu"/></svg></button>
+      <div class="sayfaBasligi">
+        <h1 id="sayfaBaslik">Genel Bakış</h1>
+        <p id="sayfaAlt">Bu ayın özeti</p>
+      </div>
+      <div class="topKontroller">
+        <label class="ctl"><span>Şube</span><select id="selSube" aria-label="Şube"></select></label>
+        <label class="ctl"><span>Dönem</span><span class="donemGrup"><select id="selAy" aria-label="Ay"></select><select id="selYil" aria-label="Yıl"></select></span></label>
+        <div class="profilSeg" id="profilSeg" role="group" aria-label="Bordro türü">
+          <button type="button" data-profil="resmi">Resmî</button>
+          <button type="button" data-profil="net">Gayrı Resmî</button>
+        </div>
+        <button type="button" class="ikonButon" id="btnYenile" title="Verileri yenile (F5)" aria-label="Verileri yenile"><svg class="ico"><use href="#ico-refresh"/></svg></button>
+        <button type="button" class="btn ikonlu" id="btnYazdir" title="Geçerli listeyi yazdır"><svg class="ico"><use href="#ico-print"/></svg><span>Yazdır</span></button>
+      </div>
+    </header>
+    <div id="durumYazisi" class="durumYazisi" aria-live="polite"></div>
+
+    <main class="icerik">
+      <!-- GENEL BAKIŞ -->
+      <section id="viewDashboard" class="view" hidden>
+        <div class="hosgeldin">
+          <div>
+            <span class="ustEtiket" id="dashDonem"></span>
+            <h2 id="dashMerhaba">Hoş geldiniz</h2>
+            <p id="dashAciklama">Personel, puantaj ve bordro verilerinizin özeti.</p>
+          </div>
+          <div class="hizliEylemler">
+            <button type="button" class="btn js-yeni-personel"><svg class="ico"><use href="#ico-plus"/></svg>Yeni Personel</button>
+            <button type="button" class="btn" data-git="puantaj"><svg class="ico"><use href="#ico-calendar"/></svg>Puantajı Aç</button>
+            <button type="button" class="btn" data-izin-ekle><svg class="ico"><use href="#ico-sun"/></svg>İzin Ekle</button>
+            <button type="button" class="btn birincil" data-maas-hesapla><svg class="ico"><use href="#ico-coins"/></svg>Maaş Hesapla</button>
+          </div>
+        </div>
+        <div id="dashKpi" class="kpiGrid"></div>
+        <div class="ikiKolon">
+          <div id="dashProfilKartlari" class="profilKartlari"></div>
+          <div id="dashKontrol" class="kart kontrolKarti"></div>
+        </div>
+      </section>
+
+      <!-- PERSONEL -->
+      <section id="viewPersonel" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>Personel kadrosu</h2>
+            <p>Çalışan ve işten ayrılan personelin kimlik, iletişim ve ücret bilgileri.</p>
+          </div>
+          <button type="button" class="btn birincil js-yeni-personel"><svg class="ico"><use href="#ico-plus"/></svg>Yeni Personel</button>
+        </div>
+        <div class="aracSatiri">
+          <div class="aramaKutu"><svg class="ico"><use href="#ico-search"/></svg><input id="inpPersonelAra" placeholder="Ad, sicil, departman veya telefon ara…" aria-label="Personel ara"></div>
+          <div class="sekmeGrup" id="personelSekmeleri">
+            <button type="button" class="sekme aktif" data-pdurum="calisan">Çalışanlar <span class="sayi" id="sayiCalisan">0</span></button>
+            <button type="button" class="sekme" data-pdurum="ayrilan">İşten Ayrılanlar <span class="sayi" id="sayiAyrilan">0</span></button>
+          </div>
+        </div>
+        <div class="kart tabloKart">
+          <div class="tabloSar"><table id="tabloPersonel" class="veri"></table></div>
+        </div>
+      </section>
+
+      <!-- PUANTAJ -->
+      <section id="viewPuantaj" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>Puantaj</h2>
+            <p>Güne tıklayarak durumu değiştirin; çift tıklayarak saat ve not girin. Değişiklikler <b>Kaydet (F2)</b> ile işlenir.</p>
+          </div>
+          <div class="baslikEylem">
+            <span id="puantajDurum" class="kayitDurumu" aria-live="polite"></span>
+            <button type="button" id="btnPuantajKaydet" class="btn birincil"><svg class="ico"><use href="#ico-check"/></svg>Kaydet <kbd>F2</kbd></button>
+          </div>
+        </div>
+        <div id="puantajOzet" class="miniOzet"></div>
+        <div class="kart tabloKart">
+          <div class="tabloSar puantajSar"><table id="tabloPuantaj" class="veri puantaj"></table></div>
+          <div id="puantajLegend" class="legend"></div>
+        </div>
+      </section>
+
+      <!-- İZİN -->
+      <section id="viewIzin" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>İzin yönetimi</h2>
+            <p>Yıllık izin hakları, kullanılan günler ve dönemle kesişen izin kayıtları.</p>
+          </div>
+          <button type="button" id="btnIzinEkle" class="btn birincil"><svg class="ico"><use href="#ico-plus"/></svg>İzin Kaydı Ekle</button>
+        </div>
+        <div class="kart">
+          <div class="kartBaslik"><h3>Yıllık İzin Bakiyesi</h3><span class="minik" id="bakiyeYil"></span></div>
+          <div class="tabloSar kisa"><table id="tabloIzinBakiye" class="veri"></table></div>
+        </div>
+        <div class="kart">
+          <div class="kartBaslik"><h3>İzin Kayıtları</h3><span class="minik" id="izinDonem"></span></div>
+          <div class="tabloSar"><table id="tabloIzin" class="veri"></table></div>
+        </div>
+      </section>
+
+      <!-- BORDRO -->
+      <section id="viewBordro" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <div class="baslikYan"><h2 id="bordroProfilAd">Bordro</h2><span id="bordroProfilRozet" class="rozet"></span></div>
+            <p id="bordroAciklama"></p>
+          </div>
+          <div class="baslikEylem">
+            <button type="button" class="btn" id="btnOdemeler">Ek Ödeme / Kesinti / Avans</button>
+            <button type="button" class="btn" id="btnKilit">Bordroyu Kilitle</button>
+            <button type="button" class="btn" id="btnPusula">Bordro Pusulası</button>
+            <button type="button" class="btn birincil" id="btnMaas"><svg class="ico"><use href="#ico-coins"/></svg>Maaş Hesapla</button>
+          </div>
+        </div>
+        <div id="bordroAyarUyari" class="uyariKart" hidden></div>
+        <div id="bordroOzet" class="ozetKartlar"></div>
+        <div class="kart tabloKart">
+          <div class="tabloSar"><table id="tabloBordro" class="veri bordroTablo"></table></div>
+        </div>
+      </section>
+
+      <!-- KIDEM -->
+      <section id="viewKidem" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>Kıdem ve ihbar</h2>
+            <p>Seçilen referans tarihine göre kıdem ve ihbar tazminatı tahmini. Bilgilendirme amaçlıdır; ihbarname yerine geçmez.</p>
+          </div>
+          <div class="baslikEylem">
+            <label class="satirCtl">Durum<select id="selKidemDurum"><option value="calisan">Çalışanlar</option><option value="ayrilan">İşten Ayrılanlar</option><option value="tumu">Tümü</option></select></label>
+            <label class="satirCtl">Referans tarihi<input type="date" id="inpKidemTarih"></label>
+            <button type="button" class="btn" id="btnKidemYazdir"><svg class="ico"><use href="#ico-print"/></svg>Yazdır</button>
+          </div>
+        </div>
+        <div id="kidemUyari" class="uyariKart"></div>
+        <div class="kart tabloKart">
+          <div class="tabloSar"><table id="tabloKidem" class="veri"></table></div>
+        </div>
+      </section>
+
+      <!-- AYARLAR -->
+      <section id="viewAyar" class="view" hidden>
+        <div class="bolumBaslik">
+          <div>
+            <h2>Ayarlar</h2>
+            <p>Şube bilgileri, resmî bordro parametreleri, tanımlar ve kullanıcı yetkileri.</p>
+          </div>
+          <button type="button" class="btn birincil" id="btnAyarKaydet">Ayarları Kaydet</button>
+        </div>
+
+        <div class="kart">
+          <div class="kartBaslik"><h3>Firma ve Şubeler</h3><button type="button" class="btn mini" id="btnSubeEkle">+ Şube Ekle</button></div>
+          <div id="subeListeAyar" class="subeKartlari"></div>
+        </div>
+
+        <div class="kart">
+          <div class="kartBaslik"><h3>Resmî Bordro Parametreleri</h3><span class="minik">Yıldız (*) işaretli alanlar resmî bordro için zorunludur.</span></div>
+          <div id="ayarFormu" class="ayarGrid"></div>
+        </div>
+
+        <div class="ikiKolon">
+          <div class="kart">
+            <div class="kartBaslik"><h3>Departmanlar</h3></div>
+            <div class="satirButonlar"><input id="inpDepartmanKod" placeholder="Kod" aria-label="Departman kodu"><input id="inpDepartmanAd" placeholder="Departman adı" aria-label="Departman adı"><button type="button" class="btn" id="btnDepartmanEkle">Ekle</button></div>
+            <ul id="listeDepartman" class="kisaListe"></ul>
+          </div>
+          <div class="kart">
+            <div class="kartBaslik"><h3>Meslekler</h3></div>
+            <div class="satirButonlar"><input id="inpMeslekAd" placeholder="Meslek adı" aria-label="Meslek adı"><button type="button" class="btn" id="btnMeslekEkle">Ekle</button></div>
+            <ul id="listeMeslek" class="kisaListe"></ul>
+          </div>
+        </div>
+
+        <div id="yonetimAlan" class="kart" hidden>
+          <div class="kartBaslik"><h3>Kullanıcılar ve Yetkiler</h3><span class="minik">Yönetici olmayan kullanıcılar personel, puantaj ve bordro kayıtlarını düzenleyebilir.</span></div>
+          <ul id="listeKullanici" class="kisaListe kullaniciListe"></ul>
+          <div class="satirButonlar">
+            <input id="inpKulAd" placeholder="Kullanıcı adı" aria-label="Kullanıcı adı">
+            <input id="inpKulSoyad" placeholder="Adı Soyadı" aria-label="Adı Soyadı">
+            <input id="inpKulSifre" type="password" placeholder="Parola (en az 4 karakter)" autocomplete="new-password" aria-label="Parola">
+            <label class="tikli"><input type="checkbox" id="chkKulAdmin"> Yönetici</label>
+            <button type="button" class="btn" id="btnKullaniciEkle">Kullanıcı Ekle</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="yazdirma" class="yazdirma" aria-hidden="true"></div>
+<div id="modalSar" class="modalSar" hidden><div class="modal" id="modalGovde" role="dialog" aria-modal="true"></div></div>
+<div id="bildirim" class="bildirim" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

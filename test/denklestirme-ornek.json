@@ -1,0 +1,47 @@
+[
+  {
+    "_notlar": [
+      "Bu iki vaka ŞABLONDUR: beklenen değerler elle hesaplanmış örneklerdir. Gerçek bir bordro ile karşılaştırmak için kendi dönem değerlerinizi girin.",
+      "Gerçek vakada puantaj_ozet yerine puantaj dizisi de kullanılabilir: \"puantaj\": [\"C\",\"C\",\"T\",\"U\", ...] (gün sırasıyla) veya [{\"gun\":12,\"durum\":\"C\",\"fm2_saat\":6}, ...].",
+      "beklenen içine yalnızca karşılaştırmak istediğiniz alanları yazın; yazmadığınız alan karşılaştırılmaz.",
+      "Ayarlar o ay için geçerli olmalı: dönem ayarlarını (asgari brüt, vergi dilimleri, SGK tavanı) vaka.ayar içine kopyalayın."
+    ],
+    "ad": "ŞABLON · Gayrı resmî profil · tam ay + 6 saat FM2 + 1.000 TL avans",
+    "profil": "net",
+    "donem": { "yil": 2026, "ay": 10 },
+    "ayar": { "gun_baz": "30", "mazeret_ucretli": "1", "fm_carpani": "1.5", "fm2_carpani": "1.5", "bayram_carpani": "1.5" },
+    "personel": { "ad_soyad": "ÖRNEK PERSONEL", "net_maas": 10000, "brut_maas": 0, "gunluk_calisma_saati": 8, "bes_var": 0, "asgari_ucretli": 0 },
+    "puantaj_ozet": { "calisilan": 22, "haftaTatili": 4, "yillik": 1, "fm2": 6 },
+    "avans": 1000,
+    "beklenen": {
+      "baz_tutar": 10000, "calisilan_gun": 22, "puantaj_gunu": 23,
+      "gunluk_tutar": 333.33, "saatlik_tutar": 41.67,
+      "fm2_saat": 6, "mesai_tutari": 375, "hakedis": 10375, "avans_toplam": 1000,
+      "net_odenecek": 9375, "elden_odenecek": 9375, "banka_odenecek": 0
+    }
+  },
+  {
+    "_notlar": ["Resmî vakada gelir vergisi kümülatife bağlıdır: aynı personelin ocak ayından itibaren kümülatif matrahını kumuletif_onceki, asgari ücret kaynaklı kümülatif matrahı kumuletif_asgari_onceki olarak verin (ilk ay için 0)."],
+    "ad": "ŞABLON · Resmî profil · 20.000 TL brüt, tam ay, asgari ücret istisnası",
+    "profil": "resmi",
+    "donem": { "yil": 2026, "ay": 10 },
+    "ayar": {
+      "gun_baz": "30", "fm_carpani": "1.5", "fm2_carpani": "1.5", "bayram_carpani": "1.5",
+      "sgk_isci_oran": "14", "sgk_issizlik_oran": "1", "sgk_isveren_oran": "20.75", "isveren_issizlik_oran": "2", "sgk_indirim_oran": "5",
+      "damga_oran": "0.759", "agi_tutari": "0", "asgari_ucret_brut_1": "30000", "sgk_tavan_1": "250000",
+      "vergi_dilimi_1": "150000", "vergi_dilimi_oran_1": "15", "vergi_dilimi_2": "300000", "vergi_dilimi_oran_2": "20",
+      "vergi_dilimi_3": "600000", "vergi_dilimi_oran_3": "27", "vergi_dilimi_oran_4": "35"
+    },
+    "personel": { "ad_soyad": "ÖRNEK PERSONEL 2", "net_maas": 0, "brut_maas": 20000, "gunluk_calisma_saati": 8, "bes_var": 0, "asgari_ucretli": 0, "agi_dahil": 0 },
+    "puantaj_ozet": { "calisilan": 26, "haftaTatili": 4 },
+    "kumuletif_onceki": 0,
+    "kumuletif_asgari_onceki": 0,
+    "beklenen": {
+      "baz_tutar": 20000, "calisilan_gun": 26, "puantaj_gunu": 26, "hakedis": 20000,
+      "brut_sgk_matrahi": 20000, "prim_gun": 30, "sgk_isci": 2800, "issizlik": 200,
+      "gv_matrahi": 17000, "gelir_vergisi_istisnasi": 2550, "gelir_vergisi": 0,
+      "damga_vergisi": 0, "damga_vergisi_istisnasi": 151.8, "bes_tutari": 0, "agi_tutari": 0,
+      "net_odenecek": 17000, "banka_odenecek": 17000, "elden_odenecek": 0, "isveren_maliyet": 23550
+    }
+  }
+]

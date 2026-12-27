@@ -1,0 +1,24 @@
+{
+  "name": "dmr-personel",
+  "version": "2.0.0",
+  "description": "DMR-Personel — personel, puantaj, resmî ve gayrı resmî bordro yönetimi (SQLite, yerel ağ)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/payroll.test.js",
+    "test:reconcile": "node test/denklestirme.mjs",
+    "test:e2e": "node test/e2e-calistir.mjs",
+    "test:ui": "node test/ui-kontrol.mjs",
+    "gorsel": "node test/ui-kontrol.mjs --gorsel",
+    "test:all": "node test/payroll.test.js && node test/denklestirme.mjs && node test/e2e-calistir.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "private": true,
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
