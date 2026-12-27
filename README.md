@@ -45,7 +45,39 @@ Depo: [github.com/msdemir79/DMR-Personel](https://github.com/msdemir79/DMR-Perso
 
 > Ekran görüntülerindeki kişiler, tutarlar ve parametreler tamamen **örnek veridir**; `npm run gorsel` komutuyla üretilmiştir. Gerçek veri klasörünüzden alınmamıştır.
 
-## Kurulum
+## Windows kurulumu (son kullanıcı)
+
+En kolay yol hazır kurulum paketidir. Node.js kurmanız veya komut çalıştırmanız gerekmez; Node 24 çalışma zamanı, bağımlılıklar ve PDF yazı tipleri pakete dahildir.
+
+1. [GitHub Releases](https://github.com/msdemir79/DMR-Personel/releases/latest) sayfasından **DMR-Personel-Setup-2.1.1.exe** dosyasını indirin.
+2. Kurulum dosyasını çift tıklayıp sihirbazı izleyin. Yönetici (UAC) izni gerekmez; kurulum kullanıcı klasörüne yapılır.
+3. İsterseniz “Masaüstünde kısayol oluştur” ve “Windows açılışında arka planda başlat” seçeneklerini işaretleyin.
+4. Kurulum sonunda **DMR-Personel** açılır; tarayıcıda `http://localhost:1510` adresi gelir. Görev çubuğunun sağ tarafındaki sistem tepsisinde DMR-Personel simgesi görünür.
+
+Sistem tepsisi simgesine sağ tıklayarak: **DMR-Personel'i Aç**, **Veri Klasörünü Aç**, **Sunucu Günlüğünü Aç** ve **Sunucuyu Durdur ve Çık** işlemlerini yapabilirsiniz. 1510 portu başka bir uygulama tarafından kullanılıyorsa başlatıcı 1511–1599 arasındaki ilk boş portu seçer; tarayıcı o adrese yönlendirilir.
+
+- **Kurulum klasörü:** `%LOCALAPPDATA%\Programs\DMR-Personel`
+- **Veriler ve veritabanı:** `%LOCALAPPDATA%\DMR-Personel\data\dmr.db`
+- **Günlük:** `%LOCALAPPDATA%\DMR-Personel\logs\server.log`
+- **Kaldırma:** Başlangıç menüsündeki “DMR-Personel'yi Kaldır” veya Windows Ayarlar → Uygulamalar. Kaldırma verilerinizi silmez; verileri de silmek için yukarıdaki veri klasörünü elle silin. Kaldırmadan önce tepsi menüsünden sunucuyu durdurun.
+- Kurulum dosyası dijital olarak imzalanmamıştır; Windows SmartScreen ilk çalıştırmada “Daha fazla bilgi → Yine de çalıştır” isteyebilir. Dosyanın SHA-256 özetini GitHub sürüm notlarındaki `SHA256SUMS.txt` ile karşılaştırabilirsiniz.
+
+### Taşınabilir ZIP
+
+Kurulum yapmadan denemek için aynı sürümün **DMR-Personel-Portable-2.1.1.zip** dosyasını indirip bir klasöre çıkarın ve `DMR-Personel.exe` dosyasını çalıştırın. Bu sürümde veritabanı uygulamanın yanındaki `data` klasöründe tutulur (`portable.flag`). ZIP içinde `PORTABLE-OKU.txt` dosyası vardır.
+
+### Kurulum paketini kendiniz üretmek
+
+`installer\build.ps1` betiği Windows başlatıcıyı derler, Inno Setup 6 ile kurulum EXE'sini ve taşınabilir ZIP'i üretir:
+
+```powershell
+winget install --id JRSoftware.InnoSetup -e   # yalnızca geliştirici makinesinde bir kez
+.\installer\build.ps1                          # testleri çalıştırır, dist\ altına paketleri yazar
+```
+
+Çıktılar `dist\DMR-Personel-Setup-<sürüm>.exe`, `dist\DMR-Personel-Portable-<sürüm>.zip` ve `dist\SHA256SUMS.txt` olur. `dist/` Git tarafından yoksayılır. Gerekenler: Node.js 22.13+, .NET Framework 4.x `csc.exe` ve Inno Setup 6. `-SkipTests`, `-SkipPortable`, `-SkipInstaller` seçenekleri kullanılabilir.
+
+## Geliştirici kurulumu
 
 Gereksinim: **Node.js 22.13 veya üzeri** (Node 24 LTS önerilir).
 
@@ -56,7 +88,7 @@ npm start
 
 Sunucu varsayılan olarak `http://localhost:1510` adresini dinler. Windows'ta `start.bat` dosyasına çift tıklamak da yeterlidir.
 
-İlk açılışta boş veritabanına bir yönetici hesabı oluşturulur:
+İlk açılışta boş veritabanına bir yönetici hesabı oluşturulur (kurulum paketiyle de aynı):
 
 | Kullanıcı adı | Parola |
 |---|---|
@@ -69,6 +101,7 @@ Sunucu varsayılan olarak `http://localhost:1510` adresini dinler. Windows'ta `s
 | Değişken | Varsayılan | Açıklama |
 |---|---|---|
 | `PORT` | `1510` | HTTP portu |
+| `DMR_HOST` | `0.0.0.0` | Sunucunun dinleyeceği adres (`127.0.0.1` yalnız bu bilgisayar için) |
 | `DMR_DATA_DIR` | `./data` | `dmr.db` veritabanının tutulduğu klasör |
 | `DMR_COOKIE_SECURE` | tanımsız | HTTPS arkasında `1` yapıldığında oturum çerezine `Secure` eklenir |
 
@@ -190,12 +223,16 @@ public/index.html         Uygulama iskeleti
 public/app.js             Arayüz mantığı (vanilla JS)
 public/styles.css         Tema ve mobil uyum
 public/favicon.svg        Uygulama ikonu
+installer/                Windows kurulum dosyası, tepsi başlatıcısı ve derleme betiği
+assets/licenses/          Node.js lisans metni
 test/                     Birim, E2E, şablon ve UI testleri
 docs/screenshots/         README ekran görüntüleri
 data/.gitkeep             Veri klasörü yer tutucusu (gerçek DB Git dışında)
 ```
 
 ## Sürüm
+
+**v2.1.1** — Windows kurulum paketi (Inno Setup), sistem tepsisi başlatıcısı ve taşınabilir ZIP; Node.js çalışma zamanı pakete dahil.
 
 **v2.1.0** — Puantaj hızlı işlemleri, sağ tık menüsü, toplu izin, izin devri, yönetici izin onay ekranı, personel detay sayfası, ücret geçmişi, resmî/gayrı resmî bordro karşılaştırması ve CSV/Excel/PDF raporları.
 

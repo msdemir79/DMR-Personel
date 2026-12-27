@@ -1,6 +1,6 @@
 {
   "name": "dmr-personel",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "DMR-Personel — personel, puantaj, resmî ve gayrı resmî bordro yönetimi (SQLite, yerel ağ)",
   "type": "module",
   "main": "server.js",

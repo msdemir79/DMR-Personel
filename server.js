@@ -10,6 +10,7 @@ const db = openDb(DATA_YOLU);
 const app = express();
 const oturumlar = new Map(); // token -> { id, ad, kullanici_adi, yetki, sonErisim }
 const PORT = process.env.PORT || 1510;
+const HOST = process.env.DMR_HOST || '0.0.0.0';
 const OTURUM_SURESI_MS = 12 * 60 * 60 * 1000; // 12 saat hareketsizlik
 const COOKIE_SECURE = process.env.DMR_COOKIE_SECURE === '1';
 const simdiIso = () => new Date().toISOString();
@@ -853,5 +854,5 @@ app.get('/api/rapor/izin', async (req, res) => {
   } catch (e) { console.error('İzin raporu:', e); if (!res.headersSent) res.status(500).json({ hata: 'Rapor oluşturulamadı: ' + e.message }); }
 });
 
-app.listen(PORT, '0.0.0.0', () => console.log(`DMR-Personel  http://localhost:${PORT}\nVeri klasörü: ${DATA_YOLU}`))
+app.listen(PORT, HOST, () => console.log(`DMR-Personel  http://localhost:${PORT}\nVeri klasörü: ${DATA_YOLU}`))
   .on('error', (e) => { console.error(`Başlatılamadı: ${e.code || e.message} (port ${PORT} kullanılıyor olabilir)`); process.exit(1); });
